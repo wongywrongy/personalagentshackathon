@@ -80,10 +80,10 @@ if [ -n "$REPLY_ID" ]; then
       if ! allowed "$FROM_EMAIL"; then echo "[reply] skipped $2: $FROM_EMAIL is not on ALLOWED_SENDERS"; WHY="$FROM_EMAIL is not on the allowed senders list"; return 1; fi
       if seen "$REPLY_ID:$2"; then echo "[reply] $2 already emailed for $REPLY_ID; not sending again"; WHY="it was already emailed earlier"; return 1; fi
       if ! seen "$REPLY_ID"; then
-        if primitive reply --id "$REPLY_ID" --idempotency-key "reply-$REPLY_ID" --body-file "$1" --json >/dev/null 2>&1; then
+        if primitive reply --id "$REPLY_ID" --idempotency-key "reply-$REPLY_ID" --from "MatchaNotté <$INBOX>" --body-file "$1" --json >/dev/null 2>&1; then
           mark "$REPLY_ID"; mark "$REPLY_ID:$2"; echo "[reply] sent the $2 link to $FROM_EMAIL in the same thread"; return 0
         fi
-      elif [ -n "$MSG_ID" ] && primitive send --from "$INBOX" --to "$FROM_EMAIL" --subject "Re: ${SUBJ:-your matcha bar}" \
+      elif [ -n "$MSG_ID" ] && primitive send --from "MatchaNotté <$INBOX>" --to "$FROM_EMAIL" --subject "Re: ${SUBJ:-your matcha bar}" \
              --in-reply-to "$MSG_ID" --body-file "$1" --json >/dev/null 2>&1; then
         mark "$REPLY_ID:$2"; echo "[reply] sent the $2 link to $FROM_EMAIL, threaded under the same email"; return 0
       fi
