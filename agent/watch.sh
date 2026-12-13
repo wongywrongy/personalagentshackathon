@@ -2,7 +2,8 @@
 # Inbox watcher: every 20 s, list the Primitive inbox and run the agent once per new email,
 # one at a time, oldest first (./run.sh --cloud --email <id>). Handled ids live in .handled.json.
 # Never resets the site. Replies go only to senders on ALLOWED_SENDERS (comma-separated);
-# other senders are logged and left alone. ALLOWED_SENDERS='*' allows every sender. Ctrl-C stops cleanly.
+# other senders are logged and left alone. Set ALLOWED_SENDERS in .env.
+# Auto-replies and bulk mail (Auto-Submitted, Precedence: bulk/auto-reply/junk/list) are ignored. Ctrl-C stops cleanly.
 #   ALLOWED_SENDERS=linda@shy-colt.primitive.email ./watch.sh
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -11,12 +12,16 @@ set -a; . ./.env; set +a
 INBOX="${INBOX:-events@shy-colt.primitive.email}"; EVERY="${EVERY:-20}"
 HANDLED=.handled.json; [ -f "$HANDLED" ] || echo '[]' > "$HANDLED"
 RESUMED=.resumed.json; [ -f "$RESUMED" ] || echo '[]' > "$RESUMED"   # forms already resumed
+# Automatic mail: Auto-Submitted (anything but "no") or Precedence bulk / auto-reply / junk / list.
+AUTO='def h: (.automation_headers // {}) | if type == "array" then map({key: ((.name // .key // "") | ascii_downcase), value: ((.value // "") | tostring | ascii_downcase)}) | from_entries
+  elif type == "object" then with_entries(.key |= ascii_downcase | .value |= (tostring | ascii_downcase)) else {} end;
+  h as $h | ((($h["auto-submitted"] // "no") | test("^no")) | not) or (($h["precedence"] // "") | test("bulk|auto.?reply|junk|list"))'
 SKIPPED=" "   # senders already logged as not allowed (this session only)
 
 # Ctrl-C: the current run.sh gets it too and deletes its VM on exit; the email stays unhandled for next time.
 trap 'echo; echo "[watch] stopped"; exit 0' INT TERM
 
-allowed() { [ "${ALLOWED_SENDERS:-}" = "*" ] && return 0; echo ",${ALLOWED_SENDERS:-}," | tr 'A-Z' 'a-z' | tr -d ' ' | grep -qF ",$1,"; }
+allowed() { echo ",${ALLOWED_SENDERS:-}," | tr 'A-Z' 'a-z' | tr -d ' ' | grep -qF ",$1,"; }
 post() { curl -sS -X POST "$SITE_URL/api/run" -H 'content-type: application/json' -d "$1" >/dev/null 2>&1 || true; }
 log() { echo "[watch $(date +%H:%M:%S)] $*"; }
 
@@ -30,7 +35,11 @@ while true; do
   for row in $(echo "$LIST" | jq -r '.[] | @base64'); do
     E=$(echo "$row" | base64 --decode)
     FROM=$(echo "$E" | jq -r '.from_email // empty' | tr 'A-Z' 'a-z')
-    if allowed "$FROM"; then
+    ID0=$(echo "$E" | jq -r .id)
+    if echo "$E" | jq -e "$AUTO" >/dev/null 2>&1; then
+      log "ignored $FROM: automatic mail, no reply ($(echo "$E" | jq -r .subject))"
+      jq -c --arg id "$ID0" '. + [$id] | unique' "$HANDLED" > "$HANDLED.tmp" && mv "$HANDLED.tmp" "$HANDLED"
+    elif allowed "$FROM"; then
       NEW=$(echo "$NEW" | jq -c --argjson e "$E" '. + [$e]')
     elif [[ "$SKIPPED" != *" $FROM "* ]]; then
       log "skipped $FROM: not on ALLOWED_SENDERS ($(echo "$E" | jq -r .subject))"

@@ -57,6 +57,17 @@ LANE = threading.local()  # each lane has its own Notte browser session: LANE.s
 PAID = []  # payments made this run, for the summary
 BILLS = {}  # last list_invoices() result by invoice number, so skip_invoice can record the bill it skipped
 FACTS = {}  # what the booking lane learned, handed to the parallel lanes
+PRIOR = {}  # this thread's run from an earlier attempt (resume): reuse its booking, shift and invoice, never duplicate them
+
+
+def state() -> dict:
+    return site("/api/state")
+
+
+def prior_booking():
+    """The booking an earlier attempt on this thread already created, if it still exists."""
+    bid = PRIOR.get("bookingId")
+    return next((b for b in state().get("bookings", []) if b.get("id") == bid), None) if bid else None
 
 
 # ---------- run view + site API ----------
@@ -188,6 +199,13 @@ def login(app: str) -> dict:
 def create_booking(client: str, contact_name: str, contact_email: str, date: str, start_time: str,
                    end_time: str, address: str, headcount: int, package: str = "classic",
                    add_ons: list = None, notes: str = "") -> dict:
+    prior = prior_booking()
+    if prior:  # an earlier attempt on this thread already booked it: reuse, never book twice
+        booking_id = prior["id"]
+        goto(f"/trace/bookings/{booking_id}")
+        print(f"[trace] reusing {booking_id} from an earlier attempt on this thread")
+        log("booking", f"Reused booking {booking_id} from an earlier attempt on this thread")
+        return _booking_facts(booking_id, headcount, package, add_ons, contact_name, contact_email, client, prior.get("itinerary") or [])
     goto("/trace/bookings/new")
     for sel, v in [("#client", client), ("#contactName", contact_name), ("#contactEmail", contact_email),
                    ("#date", date), ("#startTime", start_time), ("#endTime", end_time),
@@ -200,23 +218,34 @@ def create_booking(client: str, contact_name: str, contact_email: str, date: str
         click(f"#addon-{a}")
     click("#create-booking")
     booking_id = wait_for("location.pathname.match(/BK-\\d+/)?.[0]")
+    log("booking", f"Booked {booking_id} for {client}, {date}, {headcount} guests")
+    return _booking_facts(booking_id, headcount, package, add_ons, contact_name, contact_email, client, [])
+
+
+def _booking_facts(booking_id, headcount, package, add_ons, contact_name, contact_email, client, itinerary) -> dict:
     click("#tab-itinerary")
     drive = text("#drive-minutes")
     click("#tab-checklist")
     checklist = js("[...document.querySelectorAll('[id^=check-ck_]')].map(e => ({id: e.id.replace('check-', ''), label: e.closest('label')?.innerText.trim()}))")
-    print(f"[trace] created {booking_id}")
+    print(f"[trace] booking {booking_id}")
     FACTS.update(booking_id=booking_id, drive_minutes=drive, headcount=headcount, package=package or "classic",
                  add_ons=add_ons or [], contact_name=contact_name, contact_email=contact_email, client=client)
     status(bookingId=booking_id)
-    log("booking", f"Booked {booking_id} for {client}, {date}, {headcount} guests")
     status(step="booking", state="done")
     status(step="itinerary", state="running")
-    return {"booking_id": booking_id, "drive_minutes": drive, "checklist": checklist}
+    out = {"booking_id": booking_id, "drive_minutes": drive, "checklist": checklist}
+    if itinerary:  # reused booking that already has its itinerary: don't add the rows again
+        FACTS["itinerary"] = itinerary
+        out["itinerary_already_added"] = itinerary
+    return out
 
 
 @observe(name="add_itinerary", type="tool")
 def add_itinerary(booking_id: str, rows: list) -> dict:
     """rows: [{time: 'HH:MM', activity, duration_min, notes}]"""
+    if FACTS.get("itinerary") and FACTS.get("booking_id") == booking_id:  # already on the booking (reused): no duplicate rows
+        status(step="itinerary", state="done")
+        return {"booking_id": booking_id, "rows_added": 0, "already_there": FACTS["itinerary"]}
     for r in rows:
         goto(f"/trace/bookings/{booking_id}?tab=itinerary")
         before = js("document.querySelectorAll('[id^=itinerary-]:not(#itinerary-form):not(#itinerary-table)').length")
@@ -353,6 +382,13 @@ def check_team_availability(date: str) -> list:
 
 @observe(name="post_shift", type="tool")
 def post_shift(date: str, start: str, end: str, location: str, pay: float, booking_id: str, role: str = "Barista") -> dict:
+    have = next((x for x in state().get("smol", {}).get("shifts", []) if x.get("bookingRef") == booking_id), None)
+    if have:  # an earlier attempt already posted this booking's shift: reuse it
+        print(f"[smol] reusing shift {have['id']} ({have.get('status')}) for {booking_id}")
+        out = {"shift_id": have["id"], "status": have.get("status"), "reused": True}
+        if have.get("assignee"):
+            out["note"] = f"Already filled by {have['assignee']}. Do not message anyone; report it as staffed."
+        return out
     goto("/smol/shifts")
     fill("#shift-date", date)
     fill("#shift-start", start)
@@ -558,9 +594,15 @@ def tool_loop(name, job, specs, brief) -> str:
 @observe(name="parallel_lanes", type="span")
 def parallel_lanes(brief: str) -> dict:
     """Supplies and staffing at the same time, each in its own browser, both children of this span."""
+    paid = [g for g in PRIOR.get("guard") or [] if g.get("verdict") == "allowed"]
+    lanes = ("staffing",) if paid else ("supplies", "staffing")
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {n: pool.submit(contextvars.copy_context().run, run_lane, n, brief) for n in ("supplies", "staffing")}
-        return {n: f.result() for n, f in futures.items()}
+        futures = {n: pool.submit(contextvars.copy_context().run, run_lane, n, brief) for n in lanes}
+        out = {n: f.result() for n, f in futures.items()}
+    if paid:  # an earlier attempt on this thread already paid the supplier: don't order or pay again
+        out["supplies"] = "Supplier bill already paid on an earlier attempt: " + ", ".join(f"{g.get('invoice')} ${g.get('amount')}" for g in paid)
+        status(step="supplies", state="done")
+    return out
 
 
 SANDBOX = {}  # facts for the Sandbox report, printed as one JSON line for run.sh
@@ -710,6 +752,11 @@ ADDON_PRICES = {"cup-stamps": ("Custom cup stamps", 1, True), "oat-upgrade": ("O
 @observe(name="send_invoice", type="tool")
 def send_invoice() -> dict:
     """Bill the client: package price per guest x guests, plus priced add-ons. run.sh emails the pay link in-thread."""
+    have = next((i for i in state().get("clientInvoices", []) if i.get("threadId") == THREAD["id"]), None)
+    if have:  # an earlier attempt already billed this thread: reuse the invoice, never bill twice
+        print(f"[invoice] reusing {have['id']} ({have.get('status')})")
+        status(step="invoice", state="running", invoice={"id": have["id"], "total": have.get("total"), "status": have.get("status"), "url": f"{SITE}/pay/{have['id']}"})
+        return {"id": have["id"], "url": f"{SITE}/pay/{have['id']}", "total": have.get("total")}
     guests = int(FACTS.get("headcount") or 0)
     label, per = PACKAGE_PRICES.get(FACTS.get("package") or "classic", PACKAGE_PRICES["classic"])
     lines = [{"label": label, "qty": guests, "unit": per, "amount": guests * per}]
@@ -776,6 +823,10 @@ def run(email: str) -> dict:
         email, details = rec["context"]["email"], rec["context"]["details"]
         THREAD["id"] = rec["context"].get("threadId") or THREAD["id"]
         print(f"[resume] {REQUEST_ID} ({rec['status']})")
+        try:
+            PRIOR.update(site(f"/api/run/{THREAD['id']}").get("run") or {})
+        except Exception:
+            pass
         req = {"id": REQUEST_ID}
     else:
         status(step="email", state="running", email={"theirs": email.strip()})

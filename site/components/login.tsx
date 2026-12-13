@@ -47,7 +47,7 @@ export function LoginPage({ app, home, error }: { app: AppId; home: string; erro
             <ul className="stagger mt-10 flex max-w-md flex-col gap-2.5 text-sm" aria-hidden="true">
               {[
                 ["New inquiry", "Northwind Labs · 120 guests"],
-                ["Invoice paid", "Primitive Wholesale Inc. · $38.60"],
+                ["Invoice paid", "Primitive Wholesale Inc. · $38.45"],
                 ["Shift confirmed", "Jordan Reyes · Sat 11:30 am"],
               ].map(([a, b]) => (
                 <li key={a} className="flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3">
