@@ -442,7 +442,7 @@ const CSS = `
 .hm-h3{margin:0 0 4px;font-family:var(--hand);font-weight:400;font-size:26px;letter-spacing:.04em}
 .hm-act{list-style:none;margin:6px 0 0;padding:0}
 .hm-act li{display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--hair);font-size:13px}
-.hm-act-src{width:76px;flex:none;color:var(--grey)}
+.hm-act-src{width:96px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--grey)}
 .hm-act-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-in{animation:hm-slide .45s ${EASE} both}
 .hm-amt{display:flex;align-items:baseline;gap:8px;margin-top:2px}
