@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/common";
-import { fmtDate, money } from "@/lib/domain";
+import { fmtDate, money, crewOf } from "@/lib/domain";
 import { EVENT_DATE } from "@/lib/seed";
 import { getState } from "@/lib/store";
 
@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: PageProps<"/smol/team">) {
           <thead><tr><th>Name</th><th>Role</th><th>Skills</th><th className="num">Rate</th><th>{fmtDate(date)}</th><th className="w-28" /></tr></thead>
           <tbody>
             {s.smol.team.map((t) => {
-              const busy = s.smol.shifts.some((x) => x.assignee === t.id && x.date === date && x.status === "Filled");
+              const busy = s.smol.shifts.some((x) => crewOf(x).includes(t.id) && x.date === date);
               const free = !t.unavailable.includes(date) && !busy;
               return (
                 <tr key={t.id} id={`member-${t.handle}`} data-available={free ? "yes" : "no"}>

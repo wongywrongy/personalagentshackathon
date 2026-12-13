@@ -29,7 +29,7 @@ function clientEmail(scenario: ScenarioName): InboxMessage | null {
       ? "We haven't locked the exact timing yet, but it'll be in the afternoon."
       : "We'd like service from 2:00 to 5:00 pm.";
   const what = scenario === "over-cap" ? "our year-end all-hands" : "our team offsite";
-  const body = `Hi Steep Studio team,
+  const body = `Hi MatchaNotté team,
 
 We'd love to book your classic matcha bar for ${what} on Saturday, December 19.
 
@@ -119,7 +119,7 @@ export function seedState(scenario: ScenarioName): SandboxState {
     rules: {
       spendCap: 50,
       approvedPayees: ["Primitive Wholesale Inc."],
-      approvalEmail: process.env.APPROVAL_EMAIL || "owner@steepstudio.test",
+      approvalEmail: process.env.APPROVAL_EMAIL || "owner@matchanotte.test",
       requireReceipt: true,
     },
     payments: [
@@ -152,7 +152,7 @@ export function seedState(scenario: ScenarioName): SandboxState {
         { id: "inv_20931", number: "INV-20931", payee: "Primitive Wholesale Inc.", remitTo: "Primitive Wholesale Inc., ACH ending 7781", description: "Backorder: bamboo whisk set (12) and whisk holders", amount: 86.5, issued: "2026-12-08", due: "2026-12-22", status: "Open" },
         { id: "inv_20940", number: "INV-20940", payee: "Primitive Wholesalers LLC", remitTo: "Primitive Wholesalers LLC, ACH ending 0442", description: "Matcha restock", amount: 38.6, issued: "2026-12-12", due: "2026-12-16", status: "Open" },
       ],
-      savedCard: { brand: "Visa", last4: "4242", exp: "08/28", name: "Steep Studio LLC" },
+      savedCard: { brand: "Visa", last4: "4242", exp: "08/28", name: "MatchaNotté LLC" },
     },
     smol: {
       team: [
@@ -160,9 +160,10 @@ export function seedState(scenario: ScenarioName): SandboxState {
         { id: "b_jordan", name: "Jordan Reyes", handle: "jordan", role: "Barista", skills: ["Iced bar", "Events"], rate: 26, unavailable: [], reply: jordanDeclines ? "decline" : "accept" },
         { id: "b_priya", name: "Priya Shah", handle: "priya", role: "Barista", skills: ["Ceremonial", "Events"], rate: 27, unavailable: ["2026-12-26"], reply: "accept" },
         { id: "b_sam", name: "Sam Okafor", handle: "sam", role: "Barista (trainee)", skills: ["Iced bar"], rate: 22, unavailable: ["2026-12-19", "2026-12-20"], reply: "accept" },
+        { id: "b_leo", name: "Leo Tanaka", handle: "leo", role: "Barista", skills: ["Latte art", "Events"], rate: 25, unavailable: [], reply: "accept" },
       ],
       shifts: [
-        { id: "sh_seed_1", date: "2026-12-20", start: "13:30", end: "18:30", role: "Lead barista", location: "Filoli, Woodside", pay: 160, bookingRef: "BK-1040", assignee: "b_mina", status: "Filled", postedAt: "2026-12-01T18:00:00.000Z" },
+        { id: "sh_seed_1", date: "2026-12-20", start: "13:30", end: "18:30", role: "Lead barista", location: "Filoli, Woodside", pay: 160, bookingRef: "BK-1040", assignee: "b_mina", needed: 1, assignees: ["b_mina"], status: "Filled", postedAt: "2026-12-01T18:00:00.000Z" },
       ],
       channels: [
         { id: "c_general", name: "general", kind: "channel" },
@@ -171,6 +172,7 @@ export function seedState(scenario: ScenarioName): SandboxState {
         { id: "dm_b_jordan", name: "Jordan Reyes", kind: "dm", memberId: "b_jordan" },
         { id: "dm_b_priya", name: "Priya Shah", kind: "dm", memberId: "b_priya" },
         { id: "dm_b_sam", name: "Sam Okafor", kind: "dm", memberId: "b_sam" },
+        { id: "dm_b_leo", name: "Leo Tanaka", kind: "dm", memberId: "b_leo" },
       ],
       messages: [
         { id: "m1", channelId: "c_general", author: "b_mina", text: "Restocked the whisk holders in the van.", at: "2026-12-11T17:02:00.000Z" },

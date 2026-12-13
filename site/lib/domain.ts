@@ -25,6 +25,12 @@ export function shortfall(item: InventoryItem, headcount: number) {
   return Math.max(0, needed(item, headcount) - item.onHand);
 }
 
+import type { Shift } from "./types";
+/** Baristas a shift needs (default 2) and the ones who accepted. */
+export const needOf = (x: Shift) => x.needed ?? 2;
+export const crewOf = (x: Shift) => x.assignees ?? (x.status === "Filled" && x.assignee ? [x.assignee] : []);
+export const fillLabel = (x: Shift) => `${Math.min(crewOf(x).length, needOf(x))} of ${needOf(x)} filled`;
+
 /** Deterministic fake drive time from the kitchen. */
 export function driveMinutes(address: string) {
   if (!address.trim()) return null;

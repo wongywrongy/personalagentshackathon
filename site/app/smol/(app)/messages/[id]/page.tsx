@@ -30,7 +30,7 @@ export default async function Page({ params }: PageProps<"/smol/messages/[id]">)
           rows={msgs.map((m) => {
             const mine = m.author === "manager";
             const who = mine ? undefined : team.get(m.author);
-            const name = mine ? "Steep Studio (you)" : who?.name ?? m.author;
+            const name = mine ? "MatchaNotté (you)" : who?.name ?? m.author;
             return {
               key: m.id,
               attrs: { "data-author": mine ? "manager" : who?.handle ?? m.author, id: `msg-${m.id}` },

@@ -15,7 +15,7 @@ export default async function Page({ params }: PageProps<"/trace/print/[id]">) {
     <main className="mx-auto max-w-[720px] bg-white px-12 py-12 print:px-0" id="itinerary-document">
       <div className="no-print mb-8 flex justify-end"><PrintButton /></div>
       <div className="flex items-baseline justify-between border-b border-ink pb-4">
-        <div className="text-[15px] font-semibold">Steep Studio</div>
+        <div className="text-[15px] font-semibold">MatchaNotté</div>
         <div className="text-[13px] text-muted">Event itinerary · {b.id}</div>
       </div>
       <h1 className="mt-8 text-2xl font-semibold tracking-tight">{b.client}</h1>

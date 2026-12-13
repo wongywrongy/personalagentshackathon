@@ -95,7 +95,7 @@ if [ -n "$REPLY_ID" ]; then
       URL=$(echo "$RUNJ" | jq -r '.run.email.formUrl // empty' 2>/dev/null || true)
       if [ -z "$FORM_DONE" ] && [ -n "$URL" ]; then
         FORM_DONE=1; BODY_FILE=$(mktemp)
-        printf 'Hi %s, thanks for reaching out! To lock in your matcha bar, a few quick details: %s\n\nMatchaNotte, for Steep Studio\n' "$FIRST" "$URL" > "$BODY_FILE"
+        printf 'Hi %s, thanks for reaching out! To lock in your matcha bar, a few quick details: %s\n\nMatchaNotté\n' "$FIRST" "$URL" > "$BODY_FILE"
         if reply "$BODY_FILE" form; then
           post "$(jq -nc --arg t "$THREAD_ID" '{threadId:$t, step:"form_sent", state:"done"}')"
           post "$(jq -nc --arg t "$THREAD_ID" --rawfile b "$BODY_FILE" '{threadId:$t, status:"waiting on form", email:{ourReply:$b}}')"
@@ -111,7 +111,7 @@ if [ -n "$REPLY_ID" ]; then
         INV_DONE=1; BODY_FILE=$(mktemp)
         TOTAL=$(echo "$RUNJ" | jq -r '.run.invoice.total // 0 | tostring')
         ITIN=$(echo "$RUNJ" | jq -r --arg d "$SITE_URL/itinerary/$THREAD_ID" '.run.itineraryUrl // $d')
-        printf 'Hi %s, your matcha bar is booked and staffed.\n\nYour invoice ($%s): %s\nYour itinerary: %s\n\nMatchaNotte, for Steep Studio\n' "$FIRST" "$TOTAL" "$PAY" "$ITIN" > "$BODY_FILE"
+        printf 'Hi %s, your matcha bar is booked and staffed.\n\nYour invoice ($%s): %s\nYour itinerary: %s\n\nMatchaNotté\n' "$FIRST" "$TOTAL" "$PAY" "$ITIN" > "$BODY_FILE"
         if reply "$BODY_FILE" invoice; then
           post "$(jq -nc --arg t "$THREAD_ID" --rawfile b "$BODY_FILE" '{threadId:$t, email:{invoiceEmail:$b}}')"
           note email "Emailed the invoice and itinerary to $FROM_EMAIL"

@@ -122,7 +122,9 @@ export type Shift = {
   location: string;
   pay: number;
   bookingRef: string;
-  assignee?: string; // barista id
+  assignee?: string; // barista id: who it is offered to, else the first on the crew
+  needed?: number; // baristas this shift needs (default 2)
+  assignees?: string[]; // baristas who accepted
   status: "Open" | "Offered" | "Filled";
   postedAt: string;
 };
@@ -145,7 +147,7 @@ export type SandboxState = {
   clientInvoices: ClientInvoice[];
 };
 
-/** The bill Steep Studio sends the client after the job is staffed. Paid on /pay/<id> (simulated). */
+/** The bill MatchaNotté sends the client after the job is staffed. Paid on /pay/<id> (simulated). */
 export type ClientInvoice = {
   id: string;
   threadId?: string;

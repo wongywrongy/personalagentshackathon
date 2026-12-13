@@ -1,4 +1,4 @@
-import { fmtDate, money } from "./domain";
+import { fmtDate, money, crewOf } from "./domain";
 import type { SandboxState } from "./types";
 
 export type Source = "Trace HQ" | "Primitive Wholesale" | "Smol Teams";
@@ -14,10 +14,10 @@ export function activityFeed(s: SandboxState, limit = 60): ActivityEvent[] {
   for (const p of s.payments) ev.push({ at: p.paidAt, source: "Primitive Wholesale", kind: "payment", text: `Paid ${p.invoiceNumber} to ${p.payee}: ${money(p.amount)}, receipt ${p.receipt}`, href: "/trace/payments" });
   const team = new Map(s.smol.team.map((t) => [t.id, t.name]));
   for (const x of s.smol.shifts)
-    ev.push({ at: x.postedAt, source: "Smol Teams", kind: "shift", text: `Shift posted: ${x.role}, ${fmtDate(x.date)}${x.bookingRef ? ` for ${x.bookingRef}` : ""} (${x.status}${x.assignee ? `, ${team.get(x.assignee)}` : ""})` });
+    ev.push({ at: x.postedAt, source: "Smol Teams", kind: "shift", text: `Shift posted: ${x.role}, ${fmtDate(x.date)}${x.bookingRef ? ` for ${x.bookingRef}` : ""} (${x.status}${crewOf(x).length ? `, ${crewOf(x).map((id) => team.get(id)).join(", ")}` : ""})` });
   for (const m of s.smol.messages) {
     const ch = s.smol.channels.find((c) => c.id === m.channelId);
-    const who = m.author === "manager" ? "Steep Studio" : team.get(m.author) ?? m.author;
+    const who = m.author === "manager" ? "MatchaNotté" : team.get(m.author) ?? m.author;
     const where = ch?.kind === "dm" ? (m.author === "manager" ? `to ${ch.name}` : "") : `in #${ch?.name}`;
     ev.push({ at: m.at, source: "Smol Teams", kind: "message", text: `${where ? `${who} ${where}` : who}: ${m.text}` });
   }

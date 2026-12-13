@@ -159,15 +159,19 @@ async function deliverDueReplies(s: SandboxState): Promise<SandboxState> {
       if (p.fillShiftId) {
         const shift = st.smol.shifts.find((x) => x.id === p.fillShiftId);
         if (shift && shift.status !== "Filled") {
-          shift.status = "Filled";
-          shift.assignee = p.baristaId;
+          // one more on the crew; the shift is Filled once it has everyone it needs
+          const crew = shift.assignees ?? (shift.assignee && shift.status !== "Offered" ? [shift.assignee] : []);
+          if (!crew.includes(p.baristaId)) crew.push(p.baristaId);
+          shift.assignees = crew;
+          shift.assignee = crew[0];
+          shift.status = crew.length >= (shift.needed ?? 2) ? "Filled" : "Open";
         }
       }
       if (p.releaseShiftId) {
         const shift = st.smol.shifts.find((x) => x.id === p.releaseShiftId);
         if (shift && shift.status === "Offered" && shift.assignee === p.baristaId) {
           shift.status = "Open";
-          shift.assignee = undefined;
+          shift.assignee = shift.assignees?.[0];
         }
       }
     }

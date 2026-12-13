@@ -7,8 +7,8 @@ export type AppId = "trace" | "primitive" | "smol";
 /** Sandbox accounts. Fake data only; these are documented in the README. */
 export const ACCOUNTS: Record<AppId, { email: string; password: string; name: string }> = {
   trace: { email: "ops@steepstudio.test", password: "trace-ops-2026", name: "Ops" },
-  primitive: { email: "buyer@steepstudio.test", password: "primitive-2026", name: "Steep Studio LLC" },
-  smol: { email: "manager@steepstudio.test", password: "smol-2026", name: "Steep Studio" },
+  primitive: { email: "buyer@steepstudio.test", password: "primitive-2026", name: "MatchaNotté LLC" },
+  smol: { email: "manager@steepstudio.test", password: "smol-2026", name: "MatchaNotté" },
 };
 
 const cookieName = (app: AppId) => `sbx_${app}`;

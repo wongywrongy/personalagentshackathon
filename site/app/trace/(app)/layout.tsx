@@ -17,7 +17,7 @@ export default async function TraceLayout({ children }: LayoutProps<"/trace">) {
       <aside className="no-print sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r border-line bg-surface px-3 py-4">
         <div className="mb-6 flex items-center gap-2.5 px-1.5">
           <TraceMark />
-          <span className="leading-tight"><span className="block text-[14px] font-semibold tracking-tight">Trace HQ</span><span className="block text-[12px] text-muted">Steep Studio</span></span>
+          <span className="leading-tight"><span className="block text-[14px] font-semibold tracking-tight">Trace HQ</span><span className="block text-[12px] text-muted">MatchaNotté</span></span>
         </div>
         <AppNav
           items={[

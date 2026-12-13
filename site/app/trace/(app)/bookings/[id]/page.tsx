@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Empty, Notice, PageHeader, Status } from "@/components/common";
 import { CheckboxField, SelectField, Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui";
-import { bookingTotal, driveMinutes, fmtDate, fmtDateTime, fmtTime, money, packageLabel, STUDIO_ADDRESS } from "@/lib/domain";
+import { bookingTotal, driveMinutes, fmtDate, fmtDateTime, fmtTime, money, packageLabel, STUDIO_ADDRESS, crewOf, fillLabel } from "@/lib/domain";
 import { getState } from "@/lib/store";
 import { ADD_ONS, BOOKING_STATUSES } from "@/lib/types";
 import { addItineraryRow, removeItineraryRow, saveChecklist, saveNotes, updateStatus } from "../../../actions";
@@ -72,7 +72,7 @@ export default async function Page({ params, searchParams }: PageProps<"/trace/b
                   { label: "Times confirmed", detail: b.startTime && b.endTime ? `${fmtTime(b.startTime)} to ${fmtTime(b.endTime)}` : "Waiting on client", done: Boolean(b.startTime && b.endTime) },
                   { label: "Itinerary planned", detail: b.itinerary.length ? `${b.itinerary.length} stops` : "Not started", done: b.itinerary.length > 0 },
                   { label: "Supplies packed", detail: `${packed} of ${b.checklist.length} items`, done: b.checklist.length > 0 && packed === b.checklist.length, partial: packed > 0 },
-                  { label: "Barista booked", detail: shifts.find((x) => x.status === "Filled") ? team.get(shifts.find((x) => x.status === "Filled")!.assignee ?? "")?.name ?? "Filled" : shifts.length ? "Offer sent" : "No shift yet", done: shifts.some((x) => x.status === "Filled"), partial: shifts.length > 0 },
+                  { label: "Barista booked", detail: shifts.some((x) => crewOf(x).length) ? `${shifts.flatMap((x) => crewOf(x)).map((id) => team.get(id)?.name ?? id).join(", ")} (${fillLabel(shifts[0])})` : shifts.length ? "Offer sent" : "No shift yet", done: shifts.some((x) => x.status === "Filled"), partial: shifts.length > 0 },
                 ]}
               />
             </div>
@@ -164,7 +164,7 @@ export default async function Page({ params, searchParams }: PageProps<"/trace/b
                     <tr key={x.id} id={`shift-${x.id}`}>
                       <td>{x.role}</td>
                       <td>{fmtDate(x.date)}, {fmtTime(x.start)} to {fmtTime(x.end)}</td>
-                      <td>{x.assignee ? team.get(x.assignee)?.name : <span className="text-muted">Unassigned</span>}</td>
+                      <td>{crewOf(x).length ? crewOf(x).map((id) => team.get(id)?.name ?? id).join(", ") : <span className="text-muted">Unassigned</span>} <span className="text-[12px] text-muted">{fillLabel(x)}</span></td>
                       <td className="num">{money(x.pay)}</td>
                       <td><Status value={x.status} /></td>
                     </tr>

@@ -7,7 +7,7 @@ export function ClientInvoiceCard({ inv, eventDate, foot }: { inv: ClientInvoice
   return (
     <DocCard kind="invoice" number={inv.id} status={inv.status === "paid" ? "paid" : "sent"} pillId="invoice-status"
       parties={[
-        { label: "from", lines: ["Steep Studio", "matcha catering"] },
+        { label: "from", lines: ["MatchaNotté", "matcha catering"] },
         { label: "bill to", lines: [inv.clientName, inv.company, inv.contactEmail] },
       ]}
       dates={[{ label: "issued", value: day(inv.sentAt) }, { label: "event", value: day(eventDate) }, { label: "paid", value: day(inv.paidAt) }]}

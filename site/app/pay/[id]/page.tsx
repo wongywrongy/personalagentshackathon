@@ -6,7 +6,7 @@ import { usd0 } from "@/lib/invoices";
 import { getState } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Steep Studio · invoice" };
+export const metadata: Metadata = { title: "MatchaNotté · invoice" };
 
 export default async function Page({ params }: PageProps<"/pay/[id]">) {
   const { id } = await params;
@@ -23,7 +23,7 @@ export default async function Page({ params }: PageProps<"/pay/[id]">) {
         <div className="py-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/mark.svg" alt="" width={32} height={32} />
-          <span className="py-word">steep studio</span>
+          <span className="py-word">matchaNotté</span>
           <span className="py-muted">· matcha catering</span>
         </div>
         <p className="py-muted">{inv.company ? `For ${inv.company}` : "Your event"} · {inv.id}{inv.bookingId ? ` · booking ${inv.bookingId}` : ""}</p>
@@ -40,7 +40,7 @@ export default async function Page({ params }: PageProps<"/pay/[id]">) {
             <button type="submit" id="pay-invoice" className="py-btn">pay {usd0(inv.total)}</button>
           </form>
         )}
-        <p className="py-foot">Sent by matchaNotté, Steep Studio&apos;s booking assistant.</p>
+        <p className="py-foot">Sent by MatchaNotté&apos;s booking assistant.</p>
       </main>
     </div>
   );

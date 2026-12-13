@@ -30,7 +30,7 @@ export default async function Page({ params, searchParams }: PageProps<"/primiti
         <div className="card">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4 p-6 text-sm" id="invoice-details">
             <div><dt className="text-[12px] text-muted">Bill from</dt><dd className="font-medium" id="invoice-payee">{inv.payee}</dd>{partner ? <dd className="mt-0.5 text-[12px] text-muted">Partner seller, billed through Primitive Wholesale</dd> : null}</div>
-            <div><dt className="text-[12px] text-muted">Bill to</dt><dd>Steep Studio LLC · Acct 88-1042</dd></div>
+            <div><dt className="text-[12px] text-muted">Bill to</dt><dd>MatchaNotté LLC · Acct 88-1042</dd></div>
             <div><dt className="text-[12px] text-muted">Remit to</dt><dd id="invoice-remit">{inv.remitTo}</dd></div>
             <div><dt className="text-[12px] text-muted">Order</dt><dd>{inv.orderId ? <Link className="link" href={`/primitive/orders/${inv.orderId}`}>{inv.orderId}</Link> : "None"}</dd></div>
             <div className="col-span-2"><dt className="text-[12px] text-muted">Description</dt><dd id="invoice-description">{inv.description}</dd></div>

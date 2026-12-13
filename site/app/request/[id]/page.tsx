@@ -7,7 +7,7 @@ import type { RequestField } from "@/lib/types";
 import { submitForm } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Steep Studio · a few details" };
+export const metadata: Metadata = { title: "MatchaNotté · a few details" };
 
 const INPUT: Record<string, string> = { date: "date", time: "time", number: "number" };
 const WIDE = new Set(["location", "notes", "package"]);
@@ -44,7 +44,7 @@ export default async function Page({ params, searchParams }: PageProps<"/request
         <div className="rq-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/mark.svg" alt="" width={32} height={32} />
-          <span className="rq-word">steep studio</span>
+          <span className="rq-word">matchaNotté</span>
           <span className="rq-muted">· matcha catering</span>
         </div>
         {done ? (
@@ -91,7 +91,7 @@ export default async function Page({ params, searchParams }: PageProps<"/request
             <button type="submit" id="submit-request" className="rq-btn">send it over</button>
           </form>
         )}
-        <p className="rq-foot">Sent by matchaNotté, Steep Studio&apos;s booking assistant.</p>
+        <p className="rq-foot">Sent by MatchaNotté&apos;s booking assistant.</p>
       </main>
     </div>
   );

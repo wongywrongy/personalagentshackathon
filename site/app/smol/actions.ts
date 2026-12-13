@@ -30,6 +30,8 @@ export async function postShift(formData: FormData) {
       pay,
       bookingRef: str(formData, "bookingRef").toUpperCase(),
       assignee: who?.id,
+      needed: Number(str(formData, "needed")) || 2,
+      assignees: [],
       status: who ? "Offered" : "Open",
       postedAt: new Date().toISOString(),
     });
@@ -59,7 +61,7 @@ export async function sendMessage(channelId: string, formData: FormData) {
     if (s.smol.pending.some((p) => p.channelId === channelId)) return;
     const shift =
       s.smol.shifts.find((x) => x.assignee === b.id && x.status === "Offered") ??
-      [...s.smol.shifts].reverse().find((x) => x.status === "Open");
+      [...s.smol.shifts].reverse().find((x) => x.status === "Open" && !(x.assignees ?? []).includes(b.id));
     const dueAt = new Date(at.getTime() + REPLY_DELAY_MS).toISOString();
     if (!shift) {
       s.smol.pending.push({ channelId, baristaId: b.id, dueAt, text: "Hey! Happy to help. Which shift is this for?" });

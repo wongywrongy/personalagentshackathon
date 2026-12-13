@@ -1,6 +1,6 @@
 import { Notice, PageHeader, Status } from "@/components/common";
 import { SelectField } from "@/components/ui";
-import { fmtDate, fmtTime, money } from "@/lib/domain";
+import { fmtDate, fmtTime, money, crewOf, fillLabel } from "@/lib/domain";
 import { EVENT_DATE } from "@/lib/seed";
 import { getState } from "@/lib/store";
 import { postShift } from "../../actions";
@@ -36,6 +36,7 @@ export default async function Page({ searchParams }: PageProps<"/smol/shifts">) 
               <span className="text-[15px] font-semibold tabular">{Number(d.slice(8))}</span>
             </div>
             {shifts.filter((x) => x.date === d).map((x) => {
+              const names = crewOf(x).map((id) => team.get(id)?.name ?? id);
               const who = x.assignee ? team.get(x.assignee)?.name : undefined;
               const tone = x.status === "Filled" ? "border-transparent bg-[#efe7fb]" : x.status === "Offered" ? "border-transparent bg-[#fdf1dc]" : "border-dashed border-[#cbb8e6] bg-surface";
               return (
@@ -44,8 +45,9 @@ export default async function Page({ searchParams }: PageProps<"/smol/shifts">) 
                   <div className="text-muted tabular">{fmtTime(x.start)} to {fmtTime(x.end)}</div>
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span aria-hidden="true" className={`size-1.5 rounded-full ${x.status === "Filled" ? "bg-[#6d3fc0]" : x.status === "Offered" ? "bg-[#b7791f]" : "bg-[#cbb8e6]"}`} />
-                    <span className="truncate">{x.status === "Filled" ? who : x.status === "Offered" ? `Offered to ${who?.split(" ")[0] ?? "crew"}` : "Open"}</span>
+                    <span className="truncate">{x.status === "Offered" ? `Offered to ${who?.split(" ")[0] ?? "crew"}` : fillLabel(x)}</span>
                   </div>
+                  {names.length ? <div className="truncate text-muted">{names.map((n) => n.split(" ")[0]).join(", ")}</div> : null}
                 </div>
               );
             })}
@@ -64,9 +66,9 @@ export default async function Page({ searchParams }: PageProps<"/smol/shifts">) 
                   <td>{fmtDate(x.date)}<div className="text-[12px] text-muted">{fmtTime(x.start)} to {fmtTime(x.end)}</div></td>
                   <td>{x.role}<div className="text-[12px] text-muted">{x.location}</div></td>
                   <td className="font-mono text-[13px]">{x.bookingRef}</td>
-                  <td>{x.assignee ? team.get(x.assignee)?.name : <span className="text-muted">Unassigned</span>}</td>
+                  <td>{crewOf(x).length ? crewOf(x).map((id) => team.get(id)?.name ?? id).join(", ") : <span className="text-muted">Unassigned</span>}</td>
                   <td className="num">{money(x.pay)}</td>
-                  <td><Status value={x.status} /></td>
+                  <td><Status value={x.status} /><div className="text-[12px] text-muted" id={`fill-${x.id}`}>{fillLabel(x)}</div></td>
                 </tr>
               ))}
             </tbody>

@@ -11,7 +11,7 @@ export type Detail = {
   run: Run | null;
   activity: { at: string; source: string; text: string; href?: string; tone?: "paid" | "refused" | "skipped" }[];
   booking?: Booking | null;
-  staffing?: { shifts: Shift[]; accepted: string | null; chat: { at: string; who: string; text: string }[] };
+  staffing?: { shifts: Shift[]; accepted: string | null; crew?: Crew[]; needed?: number; chat: { at: string; who: string; text: string }[] };
   invoice?: ClientInvoice | null;
   payments?: Payment[];
   request?: {
@@ -35,7 +35,7 @@ const lower = (s: string) => s.toLowerCase();
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : DASH;
 const stripUrls = (t: string) =>
-  t.replace(/https?:\/\/\S+/g, "").replace(/\s*matchanott[eé],? for steep studio\s*$/i, "").replace(/[ \t]*:[ \t]*$/gm, "").trim();
+  t.replace(/https?:\/\/\S+/g, "").replace(/\s*matchanott[eé](,? for [a-z]+ [a-z]+)?\s*$/i, "").replace(/[ \t]*:[ \t]*$/gm, "").trim();
 
 /** Split "From: …\nSubject: …\n\nbody" into its parts. */
 export function parseEmail(raw = "") {
@@ -286,7 +286,7 @@ function ItineraryView({ run, b, staff }: { run: Run; b?: Booking | null; staff?
             {!b.checklist.length ? <li className="sm-muted">{DASH}</li> : null}
           </ul>
           <h3 className="sm-h sm-gap">barista on shift</h3>
-          <p className="sm-m0" id="itinerary-barista">{staff?.accepted ?? <span className="sm-muted">not staffed yet</span>}</p>
+          <div className="sm-m0" id="itinerary-barista">{staff?.crew?.length ? staff.crew.map((c) => <div key={c.name}>{crewLine(c)}</div>) : <span className="sm-muted">not staffed yet</span>}</div>
         </section>
       </div>
     </>
@@ -333,7 +333,7 @@ function StockView({ run, stock, bills, rules, hasBooking }: { run: Run; stock: 
             spent += g.amount;
             return (
               <DocCard key={i} kind="receipt" number={g.receipt ?? b?.receipt ?? g.invoice} status="paid"
-                parties={[{ label: "paid to", lines: [g.label, b?.remitTo] }, { label: "paid by", lines: ["Steep Studio", b?.method] }]}
+                parties={[{ label: "paid to", lines: [g.label, b?.remitTo] }, { label: "paid by", lines: ["MatchaNotté", b?.method] }]}
                 dates={[{ label: "bill", value: g.invoice }, { label: "issued", value: day(b?.issued) }, { label: "paid", value: day(b?.paidAt ?? g.at) }]}
                 lines={b?.lines?.map((l) => ({ item: l.name, qty: l.qty, unit: l.price, amount: l.qty * l.price }))}
                 totals={[{ label: "owner's limit per job", value: run.cap }, { label: "left under limit", value: Math.max(0, run.cap - spent) }, { label: "paid", value: g.amount, strong: true }]}
@@ -364,6 +364,10 @@ function StockView({ run, stock, bills, rules, hasBooking }: { run: Run; stock: 
   );
 }
 
+/* one barista on the crew: name, hours and pay */
+export type Crew = { name: string; start: string; end: string; pay: number; role?: string };
+export const crewLine = (c: Crew) => `${c.name} · ${c.start}–${c.end} · ${money2(c.pay)}`;
+
 /* 6 · staffing */
 function StaffingView({ run, s }: { run: Run; s?: Detail["staffing"] }) {
   const shift = s?.shifts[0];
@@ -372,14 +376,14 @@ function StaffingView({ run, s }: { run: Run; s?: Detail["staffing"] }) {
       <section>
         <h3 className="sm-h">smol teams dm</h3>
         <ul className="sm-chat">
-          {(s?.chat ?? []).map((m, i) => <li key={i} className={m.who === "Steep Studio" ? "us" : ""}><b>{m.who}</b><span>{m.text}</span></li>)}
+          {(s?.chat ?? []).map((m, i) => <li key={i} className={m.who === "MatchaNotté" ? "us" : ""}><b>{m.who}</b><span>{m.text}</span></li>)}
           {!s?.chat.length ? <li className="sm-muted">{DASH}</li> : null}
         </ul>
       </section>
       <section>
         <h3 className="sm-h">who&apos;s working</h3>
-        <p className="sm-hand" id="staff-accepted">{s?.accepted ? `${lower(s.accepted)} accepted` : "nobody yet"}</p>
-        <KV rows={[["shift", shift ? `${shift.date} · ${shift.start}–${shift.end}` : ""], ["role", shift ? `${shift.role} · $${shift.pay}` : ""], ["status", shift?.status]]} />
+        <p className="sm-hand" id="staff-accepted">{s?.crew?.length ? `${s.crew.length} of ${s.needed ?? 2} filled` : "nobody yet"}</p>
+        <KV rows={[...(s?.crew ?? []).map((c): [string, string] => [lower(c.name.split(" ")[0]), crewLine(c)]), ["shift", shift ? `${shift.date} · ${shift.role}` : ""], ["status", shift?.status]]} />
         <div className="sm-btns"><A href="/smol/shifts">open in Smol Teams ↗</A></div>
         <Replay run={run} lane="staffing" />
       </section>

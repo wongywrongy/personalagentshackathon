@@ -58,7 +58,7 @@ export function LoginPage({ app, home, error }: { app: AppId; home: string; erro
               ))}
             </ul>
           </div>
-          <div className="text-[12px] text-white/60">Trace HQ for Steep Studio</div>
+          <div className="text-[12px] text-white/60">Trace HQ for MatchaNotté</div>
         </section>
         <section className="flex items-center justify-center px-8">
           <div className="page-enter w-full max-w-[360px]">
@@ -117,7 +117,7 @@ export function LoginPage({ app, home, error }: { app: AppId; home: string; erro
               <span key={i} className="scale-in grid size-7 place-items-center rounded-full border-2 border-white text-[10px] font-semibold text-white" style={{ background: c2 }}>{i}</span>
             ))}
           </div>
-          Your crew at Steep Studio
+          Your crew at MatchaNotté
         </div>
       </div>
     </main>

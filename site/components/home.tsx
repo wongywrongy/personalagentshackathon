@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HandRule, WobFilter } from "@/components/hand";
 import { MatchaCup } from "@/components/matcha-cup";
-import { LANE_OF, StationModal, threadMessages, type Detail } from "@/components/station-modal";
+import { crewLine, LANE_OF, StationModal, threadMessages, type Detail } from "@/components/station-modal";
 import { RUN_STEPS, type Run, type RunSummary, type StepState } from "@/lib/types";
 
 
@@ -90,7 +90,7 @@ export function Home({ initialThread, sandbox }: { initialThread?: string; sandb
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/mark.svg" alt="" width={36} height={36} />
           <span className="hm-word">matchaNotté</span>
-          <span className="hm-for">for steep studio</span>
+          <span className="hm-for">matcha catering</span>
         </div>
         <div className="hm-right">
           <span className="hm-counts" id="thread-counts">
@@ -198,11 +198,17 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
         </span>
         <span className="hm-strip-l">email thread</span>
         <span className="hm-muted">{msgs.length} message{msgs.length === 1 ? "" : "s"}</span>
-        <span className="hm-strip-t">{last ? `${last.who === "studio" ? "steep studio" : lower(run.clientName?.split(" ")[0] ?? "client")}: ${last.text.replace(/\s+/g, " ")}` : DASH}</span>
+        <span className="hm-strip-t">{last ? `${last.who === "studio" ? "MatchaNotté" : lower(run.clientName?.split(" ")[0] ?? "client")}: ${last.text.replace(/\s+/g, " ")}` : DASH}</span>
         <span className="hm-strip-go">open ↗</span>
       </button>
 
       <Board threadId={run.threadId} states={states} done={done} onOpen={open} replays={run.replays}
+        staff={detail.staffing?.crew?.length ? (
+          <button className="hm-chip" id="staff-chip" onClick={(e) => open(6, e.currentTarget)}>
+            {detail.staffing.crew.length} of {detail.staffing.needed ?? 2} baristas
+            {detail.staffing.crew.map((c) => <span key={c.name} className="hm-chip-line">{lower(crewLine(c))}</span>)}
+          </button>
+        ) : null}
         chip={showChip ? (
           <button className="hm-chip" id="money-chip" onClick={(e) => open(5, e.currentTarget)}>
             {chipText}{chipText.endsWith(" · ") ? <><span className={refused ? "red" : ""}>{refused} refused</span>{skipped ? ` · ${skipped} skipped` : null}</> : null}
@@ -235,8 +241,8 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
 }
 
 /** The 8-station path and the cup. On a thread switch the line redraws quickly to that run's step. */
-function Board({ threadId, states, done, onOpen, chip, replays }: {
-  threadId: string; states: StepState[]; done: number; onOpen: (step: number, el: Element) => void; chip: React.ReactNode;
+function Board({ threadId, states, done, onOpen, chip, staff, replays }: {
+  threadId: string; states: StepState[]; done: number; onOpen: (step: number, el: Element) => void; chip: React.ReactNode; staff: React.ReactNode;
   replays: Run["replays"];
 }) {
   const pathRef = useRef<SVGPathElement>(null);
@@ -332,6 +338,7 @@ function Board({ threadId, states, done, onOpen, chip, replays }: {
           );
         })}
         {chip ? <div className="hm-chip-wrap" style={{ left: XS[5] - 170, top: Y(5) + 102 }}>{chip}</div> : null}
+        {staff ? <div className="hm-chip-wrap" style={{ left: XS[6] - 170, top: Y(6) + 40 }}>{staff}</div> : null}
         <MatchaCup progress={done / 8} height={236} className="hm-cup" />
       </div>
     </div>
@@ -431,6 +438,7 @@ const CSS = `
 .hm-chip{font-family:var(--hand);font-size:17px;letter-spacing:.03em;color:var(--ink);background:#fff;border:1.6px solid var(--ink);border-radius:12px;padding:3px 12px;line-height:20px;text-align:center;cursor:pointer;transition:background .2s}
 .hm-chip:hover{background:#F6F9EE}
 .hm-chip .red{color:var(--red)}
+.hm-chip-line{display:block;font-family:var(--font-outfit),system-ui,sans-serif;font-size:13px;line-height:18px;color:var(--ink)}
 .hm-sections{display:flex;gap:36px;margin-top:10px;align-items:flex-start}
 .hm-sec{min-width:0;margin-top:6px}
 .hm-h3{margin:0 0 4px;font-family:var(--hand);font-weight:400;font-size:26px;letter-spacing:.04em}

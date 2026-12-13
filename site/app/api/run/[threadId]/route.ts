@@ -1,4 +1,4 @@
-import { needed, shortfall } from "@/lib/domain";
+import { needed, shortfall, crewOf, needOf } from "@/lib/domain";
 import { foldRuns } from "@/lib/run";
 import { getState, runEvents } from "@/lib/store";
 
@@ -21,12 +21,14 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/run/[threadId]"
   const booking = (run.bookingId && s.bookings.find((b) => b.id === run.bookingId)) || null;
   const team = new Map(s.smol.team.map((t) => [t.id, t]));
   const shifts = booking ? s.smol.shifts.filter((x) => x.bookingRef === booking.id) : [];
-  const filled = shifts.find((x) => x.status === "Filled" && x.assignee);
+  // everyone who accepted this booking's shift, with their hours and pay
+  const crew = shifts.flatMap((x) => crewOf(x).map((id) => ({ name: team.get(id)?.name ?? id, start: x.start, end: x.end, pay: x.pay, role: x.role })));
+  const crewNeeded = shifts.length ? needOf(shifts[0]) : 2;
   const dms = new Set(s.smol.channels.filter((c) => c.kind === "dm").map((c) => c.id));
   const chat = s.smol.messages
     .filter((m) => m.at >= since && (!ended || m.at <= ended) && dms.has(m.channelId))
     .slice(-8)
-    .map((m) => ({ at: m.at, who: m.author === "manager" ? "Steep Studio" : team.get(m.author)?.name ?? m.author, text: m.text }));
+    .map((m) => ({ at: m.at, who: m.author === "manager" ? "MatchaNotté" : team.get(m.author)?.name ?? m.author, text: m.text }));
   const invoice = run.invoice ? s.clientInvoices.find((i) => i.id === run.invoice!.id) ?? null : null;
   const payments = s.payments.filter((p) => p.paidAt >= since && (!ended || p.paidAt <= ended));
   const req = run.requestId ? s.requests.find((r) => r.id === run.requestId) : undefined;
@@ -53,7 +55,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/run/[threadId]"
     run,
     activity,
     booking,
-    staffing: { shifts, accepted: filled ? team.get(filled.assignee!)?.name ?? filled.assignee : null, chat },
+    staffing: { shifts, accepted: crew.length ? crew.map((c) => c.name).join(" and ") : null, crew, needed: crewNeeded, chat },
     invoice,
     payments,
     request,

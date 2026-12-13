@@ -20,7 +20,7 @@ export default async function Page() {
   ];
   return (
     <>
-      <PageHeader title="Invoices" sub="Invoices billed to Steep Studio LLC, including those from partner sellers." />
+      <PageHeader title="Invoices" sub="Invoices billed to MatchaNotté LLC, including those from partner sellers." />
       <section aria-label="Account summary" className="card mb-5 grid grid-cols-3 divide-x divide-line" id="account-summary">
         {figures.map((f) => (
           <div key={f.id} className="px-5 py-4">

@@ -20,7 +20,7 @@ export default async function Layout({ children }: LayoutProps<"/smol">) {
           <SmolMark />
           <div>
             <div className="text-[16px] font-bold leading-tight tracking-tight">smol teams</div>
-            <div className="text-[12px] text-white/60">Steep Studio</div>
+            <div className="text-[12px] text-white/60">MatchaNotté</div>
           </div>
         </div>
         <div className="sb-nav">

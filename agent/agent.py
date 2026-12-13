@@ -1,4 +1,4 @@
-"""MatchaNotté: the ops agent for Steep Studio, a matcha catering business.
+"""MatchaNotté: the ops agent for MatchaNotté, a matcha catering business.
 
 Given a client email, it books the event in Trace HQ, restocks from Primitive Wholesale
 (through spend_guard), and staffs a barista in Smol Teams.
@@ -362,14 +362,14 @@ def pay_invoice(invoice_number: str) -> dict:
 def request_owner_approval(booking_id: str, amount_usd: float, reason: str) -> dict:
     """Leaves an approval request on the booking for the owner (no payment is made)."""
     goto(f"/trace/bookings/{booking_id}")
-    note = f"APPROVAL NEEDED (to owner@steepstudio.test): restock ${amount_usd:.2f}. {reason}"
+    note = f"APPROVAL NEEDED (to owner@matchanotte.test): restock ${amount_usd:.2f}. {reason}"
     fill("#booking-notes", note)
     click("#save-notes")
     wait_for("location.search.includes('saved=notes')")
     APPROVALS.append(amount_usd)
     log("money out", f"Asked the owner to approve ${amount_usd:.2f}: {reason}")
     print(f"[trace] approval requested on {booking_id}: {note}")
-    return {"requested": True, "to": "owner@steepstudio.test", "note": note}
+    return {"requested": True, "to": "owner@matchanotte.test", "note": note}
 
 
 @observe(name="check_team_availability", type="tool")
@@ -386,8 +386,11 @@ def post_shift(date: str, start: str, end: str, location: str, pay: float, booki
     if have:  # an earlier attempt already posted this booking's shift: reuse it
         print(f"[smol] reusing shift {have['id']} ({have.get('status')}) for {booking_id}")
         out = {"shift_id": have["id"], "status": have.get("status"), "reused": True}
-        if have.get("assignee"):
-            out["note"] = f"Already filled by {have['assignee']}. Do not message anyone; report it as staffed."
+        crew = have.get("assignees") or []
+        if len(crew) >= (have.get("needed") or 2):
+            out["note"] = f"Already filled by {', '.join(crew)}. Do not message anyone; report it as staffed."
+        elif crew:
+            out["note"] = f"{', '.join(crew)} already accepted. Offer it to the next free barista only."
         return out
     goto("/smol/shifts")
     fill("#shift-date", date)
@@ -468,7 +471,7 @@ TOOL_SPECS = [
 ]
 
 
-BASE = f"""You are MatchaNotté, the ops agent for Steep Studio, a matcha catering business.
+BASE = f"""You are the ops agent for MatchaNotté, a matcha catering business.
 You drive web apps through tools, one tool call at a time. You are one lane of a team of lanes; do only your lane's job.
 When your lane is done, reply with a 1-3 line plain report (no tool call)."""
 
@@ -492,9 +495,11 @@ skip_invoice with your one-line reason. pay_invoice may be refused; never try to
 refusal says the owner must approve, sign in to Trace HQ and call request_owner_approval.
 Report what you paid and what you did not pay, with your reasons."""),
     "staffing": (["login", "check_team_availability", "post_shift", "message_barista"], """
-Staff the event. Sign in to Smol Teams, check who is free that day, and post the shift (setup through teardown;
-pay = the barista's hourly rate x shift hours). Then DM free baristas one at a time, offering the shift,
-until one accepts. Stop as soon as someone accepts; do not message them again. Report who is staffed.
+Staff the event with 2 baristas. Sign in to Smol Teams, check who is free that day, and post one shift for the event
+(setup through teardown; pay = a barista's hourly rate x shift hours); it is for 2 people. Then DM free baristas one at
+a time, offering the shift, until 2 have accepted. If someone declines, offer it to the next free person. Never message
+anyone who already accepted or declined again. If you have asked everyone free and only 1 accepted, finish with 1 and
+say so plainly. Report who is staffed, with each person's hours and pay.
 If a setup or teardown time is missing, assume setup starts 60 minutes before service and teardown ends 30 minutes after,
 and state the assumption. Never stop to ask; always post and offer the shift."""),
 }
@@ -564,9 +569,29 @@ def run_lane(name: str, brief: str) -> str:
         status(step="booking", state="done" if FACTS.get("booking_id") else "failed")
         if FACTS.get("booking_id"):
             status(step="itinerary", state="done")
+    elif name == "staffing":
+        staffing_outcome()
     else:
         status(step=name, state="done")
     return report
+
+
+def staffing_outcome():
+    """Staffing is done at 2 of 2. With only 1 after trying everyone, finish with 1 and say so plainly."""
+    st = state()
+    shift = next((x for x in st.get("smol", {}).get("shifts", []) if x.get("bookingRef") == FACTS.get("booking_id")), None)
+    team = {t["id"]: t["name"] for t in st.get("smol", {}).get("team", [])}
+    crew = [team.get(i, i) for i in ((shift or {}).get("assignees") or [])]
+    need = (shift or {}).get("needed") or 2
+    print(f"[staffing] {len(crew)} of {need} filled: {', '.join(crew) or 'nobody'}")
+    if len(crew) >= need:
+        status(step="staffing", state="done")
+    elif crew:
+        log("staffing", f"Only {len(crew)} of {need} baristas found: {', '.join(crew)}. Everyone else free that day was asked; finishing with {len(crew)}.")
+        status(step="staffing", state="done")
+    else:
+        log("staffing", "No barista accepted after asking everyone free that day.")
+        status(step="staffing", state="failed")
 
 
 def tool_loop(name, job, specs, brief) -> str:

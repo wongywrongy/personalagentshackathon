@@ -100,7 +100,7 @@ def barista_staffed(ctx):
         return None
     s = ctx.output["state"]
     bk = s["derived"].get("latestBooking")
-    return bool(bk) and any(x.get("bookingRef") == bk and x["status"] == "Filled" for x in s["smol"]["shifts"])
+    return bool(bk) and any(x.get("bookingRef") == bk and len(x.get("assignees") or []) >= 2 for x in s["smol"]["shifts"])  # 2 baristas accepted
 
 
 def scenario_passed(ctx):  # every check that applies to the scenario passed (the one number the before/after table compares)

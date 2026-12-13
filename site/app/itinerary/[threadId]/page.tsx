@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { HandRule } from "@/components/hand";
-import { driveMinutes, fmtDate, fmtTime, packageLabel, STUDIO_ADDRESS } from "@/lib/domain";
+import { driveMinutes, fmtDate, fmtTime, packageLabel, STUDIO_ADDRESS, crewOf } from "@/lib/domain";
 import { foldRuns } from "@/lib/run";
 import { getState, runEvents } from "@/lib/store";
 import { PrintControls } from "./print";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Steep Studio · event itinerary" };
+export const metadata: Metadata = { title: "MatchaNotté · event itinerary" };
 
 /** Public, printable itinerary for one client thread (no sign-in): what the client gets with their invoice. */
 export default async function Page({ params, searchParams }: PageProps<"/itinerary/[threadId]">) {
@@ -18,7 +18,7 @@ export default async function Page({ params, searchParams }: PageProps<"/itinera
   const b = run?.bookingId ? s.bookings.find((x) => x.id === run.bookingId) : undefined;
   if (!b) notFound();
   const team = new Map(s.smol.team.map((t) => [t.id, t]));
-  const staff = s.smol.shifts.filter((x) => x.bookingRef === b.id && x.assignee).map((x) => ({ ...x, who: team.get(x.assignee!) }));
+  const staff = s.smol.shifts.filter((x) => x.bookingRef === b.id).flatMap((x) => crewOf(x).map((id) => ({ ...x, key: `${x.id}-${id}`, who: team.get(id), assignee: id })));
   const drive = driveMinutes(b.address);
 
   return (
@@ -29,7 +29,7 @@ export default async function Page({ params, searchParams }: PageProps<"/itinera
           <div className="it-brand">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/mark.svg" alt="" width={30} height={30} />
-            <span className="it-word">steep studio</span>
+            <span className="it-word">matchaNotté</span>
             <span className="it-muted">· event itinerary · {b.id}</span>
           </div>
           <div className="it-noprint"><PrintControls auto={sp.print === "1"} /></div>
@@ -68,7 +68,7 @@ export default async function Page({ params, searchParams }: PageProps<"/itinera
             <h2 className="it-h2">on shift</h2>
             <HandRule width={130} seed={6.2} />
             <ul className="it-list">
-              {staff.map((x) => <li key={x.id}><span className="it-tick on">✓</span>{x.who?.name ?? x.assignee} · {x.role}, {fmtTime(x.start)} to {fmtTime(x.end)}</li>)}
+              {staff.map((x) => <li key={x.key}><span className="it-tick on">✓</span>{x.who?.name ?? x.assignee} · {x.role}, {fmtTime(x.start)} to {fmtTime(x.end)}</li>)}
               {!staff.length ? <li className="it-muted">Barista to be confirmed.</li> : null}
             </ul>
             <h2 className="it-h2" style={{ marginTop: 28 }}>questions?</h2>
@@ -76,7 +76,7 @@ export default async function Page({ params, searchParams }: PageProps<"/itinera
             <p className="it-p">Reply to our email thread, or write to events@shy-colt.primitive.email.</p>
           </section>
         </div>
-        <p className="it-foot">Prepared by matchaNotté, Steep Studio&apos;s booking assistant.</p>
+        <p className="it-foot">Prepared by MatchaNotté&apos;s booking assistant.</p>
       </main>
     </div>
   );

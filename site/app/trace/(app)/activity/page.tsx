@@ -39,7 +39,7 @@ export default async function Page() {
       <div className="mb-6 flex items-end justify-between gap-6">
         <div>
           <h1 className="page-title">Overview</h1>
-          <p className="page-sub">Steep Studio · everything happening across your tools, live.</p>
+          <p className="page-sub">MatchaNotté · everything happening across your tools, live.</p>
         </div>
         <div className="flex items-center gap-2.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px]" id="agent-status" data-active={agentActive ? "yes" : "no"}>
           <span className="live-dot" style={agentActive ? undefined : { animation: "none", background: "#a3a3a3" }} />
