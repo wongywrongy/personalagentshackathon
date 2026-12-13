@@ -153,7 +153,7 @@ function Pane({ run, activity }: { run: Run; activity: Activity[] }) {
   const current = Math.min(8, states.findIndex((s) => s !== "done") + 1 || 8);
   const lanes = ["booking", "supplies", "staffing"];
   const replays = [...lanes.map((l) => ({ lane: l, url: run.replays.find((r) => r.lane === l)?.url })), ...run.replays.filter((r) => !lanes.includes(r.lane))];
-  const theirs = (run.email.theirs ?? "").replace(/^(from|to|subject|date):.*\n/gim, "").trim();
+  const theirs = (run.email.theirs ?? "").replace(/^(from|to|subject|date):.*$/gim, "").replace(/\s*\n\s*/g, " ").trim();
   const formSentDone = run.steps.find((s) => s.key === "form_sent")?.state === "done";
   const answers = Object.entries(run.email.answers ?? {}).filter(([, v]) => v !== "" && v !== false);
 
@@ -414,7 +414,7 @@ const CSS = `
 .hm-bubbles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:14px}
 .hm-bub-l{font-family:var(--hand);font-size:18px;color:var(--grey)}
 .hm-bub-b{margin-top:4px;padding:10px 14px;border:1.6px solid var(--ink);border-radius:14px;font-size:13px;line-height:19px;min-height:70px;max-height:84px;overflow:hidden}
-.hm-clamp{max-height:82px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:pre-line}
+.hm-clamp{max-height:82px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .hm-fit{position:relative;width:100%;margin-top:18px}
 .hm-board{position:absolute;left:0;top:0;width:${BOARD_W}px;height:${BOARD_H}px;transform-origin:0 0}
 .hm-svg{position:absolute;left:0;top:0;overflow:visible;fill:none;stroke-linecap:round}
