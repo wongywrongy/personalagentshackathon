@@ -6,7 +6,7 @@ import { fmtDate, fmtTime } from "@/lib/domain";
 import { mutate, nextId } from "@/lib/store";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const REPLY_DELAY_MS = Number(process.env.SMOL_REPLY_DELAY_MS ?? 4000);
+const REPLY_DELAY_MS = Number(process.env.SMOL_REPLY_DELAY_MS ?? 1500);
 
 export async function postShift(formData: FormData) {
   await requireSignIn("smol");

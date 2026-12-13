@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HandRule, WobFilter } from "@/components/hand";
 import { MatchaCup } from "@/components/matcha-cup";
-import { crewLine, LANE_OF, StationModal, threadMessages, type Detail } from "@/components/station-modal";
+import { crewLine, LANE_OF, liveReplay, StationModal, threadMessages, type Detail } from "@/components/station-modal";
 import { RUN_STEPS, type Run, type RunSummary, type StepState } from "@/lib/types";
 
 
@@ -321,8 +321,8 @@ function Board({ threadId, states, done, onOpen, chip, staff, replays }: {
                 onClick={(e) => onOpen(i, e.currentTarget)} aria-label={`${lower(s.label)}: ${st}. Open details`}>
                 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">{ICONS[i]}</svg>
               </button>
-              {LANE_OF[i] && replays.find((r) => r.lane === LANE_OF[i]) ? (
-                <a className="hm-badge" href={replays.find((r) => r.lane === LANE_OF[i])!.url} target="_blank" rel="noreferrer"
+              {LANE_OF[i] && liveReplay({ replays } as Run, LANE_OF[i]) ? (
+                <a className="hm-badge" href={liveReplay({ replays } as Run, LANE_OF[i])} target="_blank" rel="noreferrer"
                   style={{ left: x + 14, top: y - 34 }} title={`watch the ${LANE_OF[i]} replay`} id={`badge-${s.key}`}>▶</a>
               ) : null}
               <div className={`hm-lb ${st}`} style={{ left: x - 70, top: i % 2 ? y + 36 : y - 106 }}>

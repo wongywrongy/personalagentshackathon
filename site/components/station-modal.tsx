@@ -138,12 +138,23 @@ function KV({ rows }: { rows: [string, React.ReactNode][] }) {
     </dl>
   );
 }
-function Replay({ run, lane }: { run: Run; lane: string }) {
+/** Notte replay links are signed S3 URLs that expire (X-Amz-Expires, 1 h). A link past that is dead: treat it as gone. */
+export function liveReplay(run: Run, lane: string): string | undefined {
   const url = run.replays.find((r) => r.lane === lane)?.url;
+  const d = url?.match(/X-Amz-Date=(\d{8}T\d{6}Z)/)?.[1], ttl = Number(url?.match(/X-Amz-Expires=(\d+)/)?.[1]);
+  if (!url || !d || !ttl) return url;
+  const signed = Date.parse(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${d.slice(9, 11)}:${d.slice(11, 13)}:${d.slice(13, 15)}Z`);
+  return Date.now() < signed + ttl * 1000 - 60_000 ? url : undefined;
+}
+function Replay({ run, lane }: { run: Run; lane: string }) {
+  const url = liveReplay(run, lane);
+  const expired = !url && run.replays.some((r) => r.lane === lane);
   return (
     <div className="sm-replay">
       {url ? (
         <a className="sm-btn" href={url} target="_blank" rel="noreferrer" id={`replay-${lane}`}>watch replay ▶</a>
+      ) : expired ? (
+        <span className="sm-btn off" id={`replay-${lane}`}>replay link expired (Notte keeps it 1 h); every step is in the trace</span>
       ) : (
         <span className="sm-btn off" id={`replay-${lane}`}>replay after the step ends</span>
       )}

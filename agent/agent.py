@@ -416,8 +416,8 @@ def message_barista(handle: str, message: str) -> dict:
     click("#send-message")
     wait_for(f"document.querySelectorAll('#message-list [id^=msg-]').length > {before}")
     reply = None
-    for _ in range(12):
-        time.sleep(2)
+    for _ in range(24):
+        time.sleep(1)
         goto(f"/smol/messages/dm_b_{handle}")
         last = js("[...document.querySelectorAll('#message-list [id^=msg-]')].slice(-1).map(e => e.innerText)[0]")
         if js(f"document.querySelectorAll('#message-list [id^=msg-]').length > {before + 1}"):
