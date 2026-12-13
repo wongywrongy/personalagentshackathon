@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 set -a; . ./.env; set +a
 INBOX="${INBOX:-events@shy-colt.primitive.email}"; EVERY="${EVERY:-20}"
 HANDLED=.handled.json; [ -f "$HANDLED" ] || echo '[]' > "$HANDLED"
+RESUMED=.resumed.json; [ -f "$RESUMED" ] || echo '[]' > "$RESUMED"   # forms already resumed
 SKIPPED=" "   # senders already logged as not allowed (this session only)
 
 # Ctrl-C: the current run.sh gets it too and deletes its VM on exit; the email stays unhandled for next time.
@@ -51,6 +52,18 @@ while true; do
     RUN_SOURCE=watcher ./run.sh --cloud --email "$ID"; CODE=$?
     [ "$CODE" = 0 ] && log "done $ID" || { log "run $ID failed (exit $CODE); moving on"; post "{\"threadId\":\"$ID\",\"status\":\"stopped\",\"stoppedReason\":\"error\"}"; }
     jq -c --arg id "$ID" '. + [$id] | unique' "$HANDLED" > "$HANDLED.tmp" && mv "$HANDLED.tmp" "$HANDLED"
+  done
+
+  # A form the client submitted after its run stopped waiting: resume that run once.
+  REQS=$(curl -sS "$SITE_URL/api/requests" 2>/dev/null | jq -c '[(if type == "array" then . else .requests end)[] | select(.status == "submitted") | {id, t: .context.threadId}]' 2>/dev/null || echo '[]')
+  for row in $(echo "${REQS:-[]}" | jq -r '.[] | @base64'); do
+    R=$(echo "$row" | base64 --decode); RID=$(echo "$R" | jq -r .id); T=$(echo "$R" | jq -r '.t // empty')
+    [ -n "$T" ] && ! jq -e --arg r "$RID" 'index($r)' "$RESUMED" >/dev/null || continue
+    ST=$(curl -sS "$SITE_URL/api/run/$T" 2>/dev/null | jq -r '.run.status // empty')
+    [ "$ST" = "waiting on form" ] || continue
+    jq -c --arg r "$RID" '. + [$r] | unique' "$RESUMED" > "$RESUMED.tmp" && mv "$RESUMED.tmp" "$RESUMED"
+    log "resume $RID: the client sent the form back"
+    RUN_SOURCE=resume ./run.sh --cloud --request "$RID" || log "resume $RID failed; moving on"
   done
 
   sleep "$EVERY"

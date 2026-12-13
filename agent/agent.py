@@ -444,7 +444,9 @@ drive time comes from the site (drive_minutes). Write them into the booking note
 Add an itinerary (leave for travel using drive_minutes, setup, service, teardown),
 complete the checklist (tick every item), then check inventory for the booking.
 Answers the client gave in our form are confirmed facts and override anything vague in the email.
-If something essential is still missing (like the start time), do not guess: create nothing and report
+If the client has answered our form, never stop: book it. Anything still not given uses the house defaults above,
+the client is the contact's name when there is no company, and a date is taken exactly as given.
+Only if there are no form answers and the date, start time, end time or location is missing: create nothing and report
 what to ask the client."""),
     "supplies": (["login", "order_supplies", "list_invoices", "pay_invoice", "skip_invoice", "request_owner_approval"], """
 Restock for the booking. If nothing is short, do nothing and report that. Otherwise sign in to Primitive Wholesale and
@@ -637,7 +639,7 @@ def send_form(email: str, details: dict, fields: list) -> dict:
     print(f"[form] {req['id']} asks for {[f['id'] for f in fields]}: {req['url']}")
     status(requestId=req["id"], email={"formUrl": req["url"]})
     missing = "; ".join(map(str, details.get("missing") or [])) or ", ".join(f["label"] for f in fields)
-    log("form", f"Sent a form instead of guessing. Missing: {missing}")
+    log("form", f"Made a form instead of guessing. Missing: {missing}")
     if EMAIL_ID:
         status(step="form_sent", state="running")  # run.sh sends the in-thread reply, then marks it done + waiting
     else:

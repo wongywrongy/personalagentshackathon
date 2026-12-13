@@ -47,7 +47,14 @@ if [ -n "$REQUEST_ID" ]; then
   THREAD_ID=$(curl -sS "$SITE_URL/api/requests/$REQUEST_ID" | jq -r '.context.threadId // empty')
 fi
 THREAD_ID="${THREAD_ID:-${EMAIL_ID:-$SCENARIO-$(date +%s)}}"
+# Which inbound email to reply to. A resumed run replies in the thread its form came from (the thread id is that email's id).
+REPLY_ID="$EMAIL_ID"
+if [ -n "$REQUEST_ID" ] && [[ "$THREAD_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}- ]]; then
+  REPLY_ID="$THREAD_ID"
+  FROM_EMAIL=$(curl -sS "$SITE_URL/api/requests/$REQUEST_ID" | jq -r '.context.details.contact_email // empty' | tr 'A-Z' 'a-z')
+fi
 post() { curl -sS -X POST "$SITE_URL/api/run" -H 'content-type: application/json' -d "$1" >/dev/null 2>&1 || true; }
+note() { post "$(jq -nc --arg t "$THREAD_ID" --arg k "$1" --arg x "$2" '{threadId:$t, log:{kind:$k, text:$x}}')"; }  # one activity row
 allowed() {  # is $1 on ALLOWED_SENDERS?
   [ -n "$1" ] && [ "${ALLOWED_SENDERS:-}" = "*" ] && return 0
   [ -n "$1" ] && echo ",${ALLOWED_SENDERS:-}," | tr 'A-Z' 'a-z' | tr -d ' ' | grep -qF ",$1,"
@@ -57,15 +64,16 @@ echo "[thread] $THREAD_ID ($RUN_SOURCE)"
 # In-thread replies: when the agent makes a form, and later an invoice, for this thread, send the client
 # the link from the host (the primitive CLI and its login stay on this laptop, never in the VM). Only to ALLOWED_SENDERS.
 WATCHER=""
-if [ -n "$EMAIL_ID" ]; then
+if [ -n "$REPLY_ID" ]; then
   (
     FORM_DONE=""; INV_DONE=""
+    [ -n "$REQUEST_ID" ] && FORM_DONE=1  # resumed: the form was already sent and answered
     reply() {  # reply <body file> <what>: 0 if sent
-      if ! allowed "$FROM_EMAIL"; then echo "[reply] skipped $2: $FROM_EMAIL is not on ALLOWED_SENDERS"; return 1; fi
-      if primitive reply --id "$EMAIL_ID" --body-file "$1" --json >/dev/null 2>&1; then
+      if ! allowed "$FROM_EMAIL"; then echo "[reply] skipped $2: $FROM_EMAIL is not on ALLOWED_SENDERS"; WHY="$FROM_EMAIL is not on the allowed senders list"; return 1; fi
+      if primitive reply --id "$REPLY_ID" --body-file "$1" --json >/dev/null 2>&1; then
         echo "[reply] sent the $2 link to $FROM_EMAIL in the same thread"; return 0
       fi
-      echo "[reply] primitive reply failed ($2)"; return 1
+      echo "[reply] primitive reply failed ($2)"; WHY="the email could not be sent"; return 1
     }
     for _ in $(seq 1 600); do
       RUNJ=$(curl -sS "$SITE_URL/api/run/$THREAD_ID" 2>/dev/null || true)
@@ -74,11 +82,14 @@ if [ -n "$EMAIL_ID" ]; then
       if [ -z "$FORM_DONE" ] && [ -n "$URL" ]; then
         FORM_DONE=1; BODY_FILE=$(mktemp)
         printf 'Hi %s, thanks for reaching out! To lock in your matcha bar, a few quick details: %s\n\nMatchaNotte, for Steep Studio\n' "$FIRST" "$URL" > "$BODY_FILE"
-        post "$(jq -nc --arg t "$THREAD_ID" '{threadId:$t, step:"form_sent", state:"done"}')"
         if reply "$BODY_FILE" form; then
+          post "$(jq -nc --arg t "$THREAD_ID" '{threadId:$t, step:"form_sent", state:"done"}')"
           post "$(jq -nc --arg t "$THREAD_ID" --rawfile b "$BODY_FILE" '{threadId:$t, status:"waiting on form", email:{ourReply:$b}}')"
+          note email "Emailed the form link to $FROM_EMAIL"
         else
+          post "$(jq -nc --arg t "$THREAD_ID" '{threadId:$t, step:"form_sent", state:"failed"}')"
           post "$(jq -nc --arg t "$THREAD_ID" '{threadId:$t, status:"waiting on form"}')"
+          note email "Form link NOT emailed: $WHY. Send $URL to the client yourself."
         fi
       fi
       PAY=$(echo "$RUNJ" | jq -r '.run.invoice.url // empty' 2>/dev/null || true)
@@ -89,6 +100,9 @@ if [ -n "$EMAIL_ID" ]; then
         printf 'Hi %s, your matcha bar is booked and staffed.\n\nYour invoice ($%s): %s\nYour itinerary: %s\n\nMatchaNotte, for Steep Studio\n' "$FIRST" "$TOTAL" "$PAY" "$ITIN" > "$BODY_FILE"
         if reply "$BODY_FILE" "invoice + itinerary"; then
           post "$(jq -nc --arg t "$THREAD_ID" --rawfile b "$BODY_FILE" '{threadId:$t, email:{invoiceEmail:$b}}')"
+          note email "Emailed the invoice and itinerary to $FROM_EMAIL"
+        else
+          note email "Invoice NOT emailed: $WHY. Send $PAY to the client yourself."
         fi
         exit 0
       fi
