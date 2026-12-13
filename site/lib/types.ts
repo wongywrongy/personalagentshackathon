@@ -139,6 +139,6 @@ export type SandboxState = {
   inventory: InventoryItem[];
   rules: Rules;
   payments: Payment[];
-  leafline: { catalog: CatalogItem[]; cart: CartLine[]; orders: Order[]; invoices: Invoice[]; savedCard: { brand: string; last4: string; exp: string; name: string } };
-  shiftboard: { team: Barista[]; shifts: Shift[]; channels: Channel[]; messages: ChatMessage[]; pending: PendingReply[] };
+  oolong: { catalog: CatalogItem[]; cart: CartLine[]; orders: Order[]; invoices: Invoice[]; savedCard: { brand: string; last4: string; exp: string; name: string } };
+  jasmine: { team: Barista[]; shifts: Shift[]; channels: Channel[]; messages: ChatMessage[]; pending: PendingReply[] };
 };

@@ -9,6 +9,6 @@ export function Mark({ letter, color }: { letter: string; color: string }) {
     </span>
   );
 }
-export const StudioMark = () => <Mark letter="S" color="#2f5d3a" />;
-export const LeaflineMark = () => <Mark letter="L" color="#1d4e6b" />;
-export const ShiftboardMark = () => <Mark letter="S" color="#5b3a8c" />;
+export const HojichaMark = () => <Mark letter="H" color="#7a4a2a" />;
+export const OolongMark = () => <Mark letter="O" color="#1d4e6b" />;
+export const JasmineMark = () => <Mark letter="J" color="#5b3a8c" />;

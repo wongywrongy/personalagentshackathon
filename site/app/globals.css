@@ -16,7 +16,7 @@
 
 :root {
   color-scheme: light;
-  --accent: #2f5d3a;
+  --accent: #7a4a2a;
   --accent-fg: #ffffff;
   /* UI SDK theme hooks */
   --ui-font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -30,9 +30,9 @@
   --ui-ring-border: var(--accent);
 }
 
-[data-brand="studio"] { --accent: #2f5d3a; }
-[data-brand="leafline"] { --accent: #1d4e6b; }
-[data-brand="shiftboard"] { --accent: #5b3a8c; }
+[data-brand="hojicha"] { --accent: #7a4a2a; }
+[data-brand="oolong"] { --accent: #1d4e6b; }
+[data-brand="jasmine"] { --accent: #5b3a8c; }
 
 body {
   background: var(--color-canvas);
@@ -94,7 +94,7 @@ body {
   body { background: #fff; }
 }
 
-/* Shiftboard's dark sidebar */
+/* Jasmine Teams's dark sidebar */
 .sb-nav a { color: rgb(255 255 255 / 0.72); }
 .sb-nav a:hover { color: #fff; }
 .sb-nav a[aria-current="page"] { background: rgb(255 255 255 / 0.12); color: #fff; }

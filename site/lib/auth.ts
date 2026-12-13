@@ -2,13 +2,13 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-export type AppId = "studio" | "leafline" | "shiftboard";
+export type AppId = "hojicha" | "oolong" | "jasmine";
 
 /** Sandbox accounts. Fake data only; these are documented in the README. */
 export const ACCOUNTS: Record<AppId, { email: string; password: string; name: string }> = {
-  studio: { email: "ops@steepstudio.test", password: "steep-ops-2026", name: "Ops" },
-  leafline: { email: "buyer@steepstudio.test", password: "leafline-2026", name: "Steep Studio LLC" },
-  shiftboard: { email: "manager@steepstudio.test", password: "shiftboard-2026", name: "Steep Studio" },
+  hojicha: { email: "ops@steepstudio.test", password: "hojicha-ops-2026", name: "Ops" },
+  oolong: { email: "buyer@steepstudio.test", password: "oolong-2026", name: "Steep Studio LLC" },
+  jasmine: { email: "manager@steepstudio.test", password: "jasmine-2026", name: "Steep Studio" },
 };
 
 const cookieName = (app: AppId) => `sbx_${app}`;

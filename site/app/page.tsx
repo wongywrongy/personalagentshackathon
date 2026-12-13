@@ -6,9 +6,9 @@ import { PRODUCT_NAME } from "@/lib/brand";
 export const dynamic = "force-dynamic";
 
 const APPS = [
-  { href: "/studio", name: "Steep Studio", what: "Back office: inbox, bookings, itinerary, inventory, rules, payments", login: "ops@steepstudio.test / steep-ops-2026" },
-  { href: "/leafline", name: "Leafline Supply", what: "Supplier portal: catalog, cart, invoices, pay", login: "buyer@steepstudio.test / leafline-2026" },
-  { href: "/shiftboard", name: "Shiftboard", what: "Staff: team availability, shifts, messages", login: "manager@steepstudio.test / shiftboard-2026" },
+  { href: "/hojicha", name: "Hojicha HQ", what: "Back office: inbox, bookings, itinerary, inventory, rules, payments", login: "ops@steepstudio.test / hojicha-ops-2026" },
+  { href: "/oolong", name: "Oolong & Co. Wholesale", what: "Supplier portal: catalog, cart, invoices, pay", login: "buyer@steepstudio.test / oolong-2026" },
+  { href: "/jasmine", name: "Jasmine Teams", what: "Staff: team availability, shifts, messages", login: "manager@steepstudio.test / jasmine-2026" },
 ];
 
 export default async function Home() {

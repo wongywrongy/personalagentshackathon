@@ -25,7 +25,7 @@ export function shortfall(item: InventoryItem, headcount: number) {
   return Math.max(0, needed(item, headcount) - item.onHand);
 }
 
-/** Deterministic fake drive time from the studio kitchen. */
+/** Deterministic fake drive time from the kitchen. */
 export function driveMinutes(address: string) {
   if (!address.trim()) return null;
   let h = 0;
