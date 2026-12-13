@@ -2,7 +2,7 @@
 # Inbox watcher: every 20 s, list the Primitive inbox and run the agent once per new email,
 # one at a time, oldest first (./run.sh --cloud --email <id>). Handled ids live in .handled.json.
 # Never resets the site. Replies go only to senders on ALLOWED_SENDERS (comma-separated);
-# other senders are logged and left alone. Ctrl-C stops cleanly.
+# other senders are logged and left alone. ALLOWED_SENDERS='*' allows every sender. Ctrl-C stops cleanly.
 #   ALLOWED_SENDERS=linda@shy-colt.primitive.email ./watch.sh
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -15,7 +15,7 @@ SKIPPED=" "   # senders already logged as not allowed (this session only)
 # Ctrl-C: the current run.sh gets it too and deletes its VM on exit; the email stays unhandled for next time.
 trap 'echo; echo "[watch] stopped"; exit 0' INT TERM
 
-allowed() { echo ",${ALLOWED_SENDERS:-}," | tr 'A-Z' 'a-z' | tr -d ' ' | grep -qF ",$1,"; }
+allowed() { [ "${ALLOWED_SENDERS:-}" = "*" ] && return 0; echo ",${ALLOWED_SENDERS:-}," | tr 'A-Z' 'a-z' | tr -d ' ' | grep -qF ",$1,"; }
 post() { curl -sS -X POST "$SITE_URL/api/run" -H 'content-type: application/json' -d "$1" >/dev/null 2>&1 || true; }
 log() { echo "[watch $(date +%H:%M:%S)] $*"; }
 
