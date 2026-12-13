@@ -10,7 +10,7 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function log(run: Run, at: string, kind: string, text: string, tone?: LogRow["tone"]) {
-  (run.log ??= []).push({ at, kind, text: text.replace(/\s+/g, " ").trim(), tone });
+  (run.log ??= []).push({ at, kind, text: text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim(), tone });
 }
 
 /** Fold the append-only log of POST /api/run patches into one run per thread. */
