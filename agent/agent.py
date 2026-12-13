@@ -441,7 +441,7 @@ def read_email(email: str) -> dict:
         messages=[{"role": "system", "content": "Extract the catering request as JSON with keys: client (company), "
                    "contact_name, contact_email, date (YYYY-MM-DD, assume 2026, or null), start_time, end_time (HH:MM 24h or null), "
                    "guests (int or null), location (full address or null), package_hint (classic|ceremonial|iced-bar or null), "
-                   "add_ons (list), ask (a few words: what they want), "
+                   "add_ons (list), ask (2 to 5 lowercase words naming the service and occasion, e.g. 'matcha bar for team offsite'), "
                    "known (list of {label, value} for the client facts the email does state, e.g. Company, Contact, Occasion, Guests), "
                    "missing (list of anything essential that is missing). Use null for anything not stated; never guess."},
                   {"role": "user", "content": email}],

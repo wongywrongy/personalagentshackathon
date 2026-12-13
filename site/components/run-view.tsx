@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RUN_STEPS, type Run, type StepState } from "@/lib/types";
 
 type Activity = { at: string; source: string; text: string; href?: string };
@@ -38,6 +38,17 @@ export function RunView({ dev }: { dev: boolean }) {
   const [data, setData] = useState<Payload | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [replayAt, setReplayAt] = useState<number | null>(null);
+  const fitRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    // The board is drawn at 1380 px (stations + cup); shrink it to fit narrower screens.
+    const el = fitRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(Math.min(1, el.clientWidth / 1380)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -106,8 +117,8 @@ export function RunView({ dev }: { dev: boolean }) {
           <p>{run ? "The line draws itself as the agent works. The cup fills as each step lands." : "Waiting for the next client email"}</p>
         </div>
 
-        <div className="rv-scroll">
-          <div className="rv-board">
+        <div className="rv-fit" ref={fitRef} style={{ height: 376 * scale }}>
+          <div className="rv-board" style={{ transform: `scale(${scale})` }}>
             <svg width="1160" height="320" viewBox="0 0 1160 320" aria-hidden="true" className="rv-svg">
               <path d={PATH} className="rv-dots" />
               <path d={PATH} className="rv-ink" style={{ strokeDasharray: LEN, strokeDashoffset: offset }} />
@@ -244,8 +255,8 @@ const CSS = `
 .rv-title{margin-top:36px}
 .rv-title h1{margin:0;font-size:40px;line-height:46px;font-weight:600;letter-spacing:-.04em}
 .rv-title p{font-size:15px;color:var(--mute);margin:10px 0 0}
-.rv-scroll{overflow-x:auto;margin:0 -64px;padding:0 64px}
-.rv-board{position:relative;width:1312px;height:320px;margin-top:56px}
+.rv-fit{position:relative;width:100%;margin-top:56px}
+.rv-board{position:absolute;left:0;top:0;width:1312px;height:320px;transform-origin:0 0}
 .rv-svg{position:absolute;left:0;top:0;overflow:visible;fill:none;stroke-linecap:round}
 .rv-dots{stroke:#CFCCC1;stroke-width:2;stroke-dasharray:2 7}
 .rv-ink{stroke:var(--ink);stroke-width:2.5;transition:stroke-dashoffset 1.2s linear}
@@ -312,5 +323,5 @@ const CSS = `
 @keyframes rv-shake{0%{opacity:0;transform:none;box-shadow:0 0 0 0 rgba(180,35,24,0)}15%{opacity:1;transform:translateX(-7px)}30%{transform:translateX(7px);box-shadow:0 0 0 6px rgba(180,35,24,.16)}45%{transform:translateX(-4px)}60%{transform:translateX(2px)}100%{opacity:1;transform:none;box-shadow:0 0 0 0 rgba(180,35,24,0)}}
 @keyframes rv-pop{0%{opacity:0;transform:scale(.96)}60%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){.rv *{animation:none!important;transition:none!important}.rv-ring{opacity:0}}
-@media (max-width:720px){.rv-wrap{padding:24px 20px}.rv-scroll{margin:0 -20px;padding:0 20px}.rv-title h1{font-size:30px;line-height:36px}.rv-spend,.rv-side{width:100%}}
+@media (max-width:720px){.rv-wrap{padding:24px 20px}.rv-title h1{font-size:30px;line-height:36px}.rv-spend,.rv-side{width:100%}}
 `;
