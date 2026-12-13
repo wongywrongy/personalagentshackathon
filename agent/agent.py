@@ -414,7 +414,8 @@ House defaults, never asked of the client: setup starts 60 min before service, t
 drive time comes from the site (drive_minutes). Write them into the booking notes as "Assumptions: ...".
 Add an itinerary (leave for travel using drive_minutes, setup, service, teardown),
 complete the checklist (tick every item), then check inventory for the booking.
-If something essential is missing from the email (like the start time), do not guess: create nothing and report
+Answers the client gave in our form are confirmed facts and override anything vague in the email.
+If something essential is still missing (like the start time), do not guess: create nothing and report
 what to ask the client."""),
     "supplies": (["login", "order_supplies", "list_invoices", "pay_invoice", "request_owner_approval"], f"""
 Restock for the booking. If nothing is short, do nothing and report that. Otherwise sign in to Primitive Wholesale,
@@ -691,7 +692,8 @@ def run(email: str) -> dict:
             status(status="idle")
             return {"trace_id": trace_id, "reports": {}, "waiting_on": req["id"]}
         details = merge(details, rec["answers"])
-        email += "\n\nThe client filled in our form:\n" + "\n".join(f"- {k}: {v}" for k, v in rec["answers"].items())
+        email += ("\n\nThe client then filled in our form. These answers are confirmed and override the email:\n"
+                  + "\n".join(f"- {k}: {v}" for k, v in rec["answers"].items()))
         status(step="form_sent", state="done")
         status(step="form_submitted", state="done")
     else:
