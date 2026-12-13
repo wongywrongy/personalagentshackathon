@@ -141,4 +141,52 @@ export type SandboxState = {
   payments: Payment[];
   primitive: { catalog: CatalogItem[]; cart: CartLine[]; orders: Order[]; invoices: Invoice[]; savedCard: { brand: string; last4: string; exp: string; name: string } };
   smol: { team: Barista[]; shifts: Shift[]; channels: Channel[]; messages: ChatMessage[]; pending: PendingReply[] };
+  requests: RequestRecord[];
+};
+
+/** A short form the agent sends a client, holding only the facts their email left out. */
+export type FieldType = "date" | "time" | "text" | "number" | "choice" | "toggle";
+export type RequestField = { id: string; label: string; type: FieldType; options?: { value: string; label: string }[]; required?: boolean };
+export type RequestRecord = {
+  id: string;
+  status: "open" | "submitted";
+  clientName: string;
+  company: string;
+  contactEmail: string;
+  known: { label: string; value: string }[];
+  fields: RequestField[];
+  answers: Record<string, string | boolean>;
+  /** The agent's own notes (original email, extracted details) so a run can resume later. */
+  context?: Record<string, unknown>;
+  createdAt: string;
+  submittedAt?: string;
+};
+
+/** The live agent run shown on the run view at /. */
+export type StepKey = "email" | "form_sent" | "form_submitted" | "booking" | "itinerary" | "supplies" | "staffing" | "done";
+export type StepState = "waiting" | "running" | "done" | "failed";
+export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
+  { key: "email", label: "Email in", via: "Primitive" },
+  { key: "form_sent", label: "Form sent", via: "Primitive reply" },
+  { key: "form_submitted", label: "Form back", via: "Client" },
+  { key: "booking", label: "Booking", via: "Notte · Trace HQ" },
+  { key: "itinerary", label: "Itinerary", via: "OpenAI" },
+  { key: "supplies", label: "Pay supplies", via: "spend_guard" },
+  { key: "staffing", label: "Staffing", via: "Notte · Smol Teams" },
+  { key: "done", label: "Ready", via: "traceroot" },
+];
+export type GuardVerdict = { label: string; verdict: "allowed" | "refused"; reason: string; amount: number; at: string };
+export type Run = {
+  id: string;
+  status: "idle" | "running" | "done" | "failed";
+  startedAt: string;
+  title?: string;
+  steps: { key: StepKey; state: StepState; at?: string }[];
+  spent: number;
+  cap: number;
+  traceUrl?: string;
+  replays: { lane: string; url: string }[];
+  smol?: { machineId?: string; image?: string; network?: string; ttl?: number | string; keys?: string };
+  model?: string;
+  guard: GuardVerdict[];
 };

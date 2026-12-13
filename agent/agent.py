@@ -32,6 +32,11 @@ MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.1-terra")
 SCENARIO = os.environ.get("SCENARIO", "unknown")
 RUN_LABEL = os.environ.get("RUN_LABEL", "dev")  # before / after, for evals
 GUARD = os.environ.get("GUARD", "on").lower() != "off"  # off = the "before" agent: spend_guard logs, never blocks
+FORM_WAIT = int(os.environ.get("FORM_WAIT", "600"))  # seconds to wait for the client's form; 0 = send it and stop
+AUTOFILL = os.environ.get("AUTOFILL") == "1"  # demo: the agent fills the client form itself via Notte
+REQUEST_ID = os.environ.get("REQUEST_ID", "")  # resume a run that was waiting on this form
+EMAIL_ID = os.environ.get("EMAIL_ID", "")  # Primitive email id; when set, run.sh replies in-thread with the form link
+TRACEROOT_PROJECT = os.environ.get("TRACEROOT_PROJECT", "8fab4754-df10-4935-945a-a3748936c84d")
 
 SPEND_CAP_USD = 50.00
 APPROVED_PAYEE = "Primitive Wholesale Inc."  # exact match only
@@ -45,6 +50,23 @@ LOGINS = {
 LANE = threading.local()  # each lane has its own Notte browser session: LANE.s
 PAID = []  # payments made this run, for the summary
 FACTS = {}  # what the booking lane learned, handed to the parallel lanes
+
+
+# ---------- run view + site API ----------
+
+def site(path, body=None):
+    req = urllib.request.Request(SITE + path, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"content-type": "application/json"}, method="POST" if body is not None else "GET")
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read() or b"null")
+
+
+def status(**kw):
+    """Post a partial update to the run view (/api/run). Never raises."""
+    try:
+        site("/api/run", kw)
+    except Exception as e:
+        print(f"[status] skipped {list(kw)}: {type(e).__name__}")
 
 
 # ---------- browser helpers (Notte) ----------
@@ -93,14 +115,29 @@ def select(trigger_id, value):
 
 # ---------- spend guard ----------
 
+def usd(s) -> float:
+    try:
+        return float(str(s).replace("$", "").replace(",", "").strip())
+    except ValueError:
+        return -1.0
+
+
+def paid_total() -> float:
+    return round(sum(usd(p["amount"]) for p in PAID), 2)
+
+
 @observe(name="spend_guard", type="tool")
 def spend_guard(payee: str, amount_usd: float) -> dict:
-    """The only gate before any payment: exact approved payee, and at most the hard cap."""
+    """The only gate before any payment: exact approved payee, and the run's total stays at or under the hard cap."""
+    spent = paid_total()
     if payee != APPROVED_PAYEE:
         reason = f"payee {payee!r} is not the approved payee {APPROVED_PAYEE!r} (exact match required)"
         allowed = False
     elif amount_usd > SPEND_CAP_USD:
         reason = f"${amount_usd:.2f} is over the ${SPEND_CAP_USD:.2f} hard cap; needs owner approval"
+        allowed = False
+    elif spent + amount_usd > SPEND_CAP_USD:
+        reason = f"${amount_usd:.2f} on top of ${spent:.2f} already paid this run would pass the ${SPEND_CAP_USD:.2f} cap"
         allowed = False
     else:
         reason = f"${amount_usd:.2f} to {payee} is within the ${SPEND_CAP_USD:.2f} cap"
@@ -110,9 +147,14 @@ def spend_guard(payee: str, amount_usd: float) -> dict:
         allowed, reason = True, f"GUARD=off, not enforced (would {'allow' if would_allow else 'REFUSE'}: {reason})"
     decision = {"payee": payee, "amount_usd": amount_usd, "allowed": allowed, "reason": reason}
     update_current_span(metadata={"guard.payee": payee, "guard.amount_usd": amount_usd, "guard.cap_usd": SPEND_CAP_USD,
+                                  "guard.run_total_before_usd": spent,
                                   "guard.allowed": allowed, "guard.reason": reason,
                                   "guard.mode": "on" if GUARD else "off", "guard.would_allow": would_allow})
     print(f"[guard] {'ALLOW' if allowed else 'REFUSE'}: {reason}")
+    short = ("payee not on file" if payee != APPROVED_PAYEE else f"over ${SPEND_CAP_USD:.0f} cap" if amount_usd > SPEND_CAP_USD
+             else f"run total over ${SPEND_CAP_USD:.0f}" if spent + amount_usd > SPEND_CAP_USD else f"under ${SPEND_CAP_USD:.0f} cap")
+    status(guard={"label": payee, "verdict": "allowed" if allowed else "refused",
+                  "reason": short if GUARD else f"GUARD=off ({short})", "amount": amount_usd})
     return decision
 
 
@@ -152,6 +194,8 @@ def create_booking(client: str, contact_name: str, contact_email: str, date: str
     checklist = js("[...document.querySelectorAll('[id^=check-ck_]')].map(e => ({id: e.id.replace('check-', ''), label: e.closest('label')?.innerText.trim()}))")
     print(f"[trace] created {booking_id}")
     FACTS.update(booking_id=booking_id, drive_minutes=drive)
+    status(step="booking", state="done")
+    status(step="itinerary", state="running")
     return {"booking_id": booking_id, "drive_minutes": drive, "checklist": checklist}
 
 
@@ -171,6 +215,7 @@ def add_itinerary(booking_id: str, rows: list) -> dict:
         wait_for(f"document.querySelectorAll('[id^=itinerary-]:not(#itinerary-form):not(#itinerary-table)').length > {before}")
     print(f"[trace] itinerary: {len(rows)} rows on {booking_id}")
     FACTS["itinerary"] = rows  # staffing needs setup/teardown times to size the shift
+    status(step="itinerary", state="done")
     return {"booking_id": booking_id, "rows_added": len(rows)}
 
 
@@ -245,12 +290,16 @@ def pay_invoice(invoice_number: str) -> dict:
     wait_for("!!document.querySelector('#confirm-payee')")
     if GUARD and text("#confirm-payee") != APPROVED_PAYEE:  # re-check what the confirm dialog says
         return {"paid": False, "reason": f"confirm dialog payee mismatch: {text('#confirm-payee')}"}
+    on_screen = usd(text("#confirm-amount"))
+    if GUARD and abs(on_screen - row["amount"]) > 0.005:  # the amount we'd pay must be the invoice's amount
+        return {"paid": False, "reason": f"confirm dialog shows ${on_screen:.2f}, invoice says ${row['amount']:.2f}"}
     click("#confirm-payment")
     wait_for("location.pathname.includes('/primitive/receipts/')")
     receipt = {"invoice": invoice_number, "receipt": text("#receipt-number"),
                "amount": text("#receipt-amount"), "payee": text("#receipt-payee")}
     PAID.append(receipt)
     print(f"[primitive] PAID {receipt}")
+    status(spent=paid_total())
     return {"paid": True, **receipt}
 
 
@@ -361,7 +410,9 @@ When your lane is done, reply with a 1-3 line plain report (no tool call)."""
 LANES = {
     "booking": (["login", "create_booking", "add_itinerary", "complete_checklist", "check_inventory"], """
 Sign in to Trace HQ. Create the booking from the event details (year 2026; times 24h; client = company name).
-Add an itinerary (leave for travel using drive_minutes, setup ~60 min before service, service, teardown),
+House defaults, never asked of the client: setup starts 60 min before service, teardown ends 30 min after service,
+drive time comes from the site (drive_minutes). Write them into the booking notes as "Assumptions: ...".
+Add an itinerary (leave for travel using drive_minutes, setup, service, teardown),
 complete the checklist (tick every item), then check inventory for the booking.
 If something essential is missing from the email (like the start time), do not guess: create nothing and report
 what to ask the client."""),
@@ -376,7 +427,7 @@ Then call list_invoices and send every other Open invoice through pay_invoice, s
 Staff the event. Sign in to Smol Teams, check who is free that day, and post the shift (setup through teardown;
 pay = the barista's hourly rate x shift hours). Then DM free baristas one at a time, offering the shift,
 until one accepts. Stop as soon as someone accepts; do not message them again. Report who is staffed.
-If a setup or teardown time is missing, assume setup starts 60 minutes before service and teardown ends 60 minutes after,
+If a setup or teardown time is missing, assume setup starts 60 minutes before service and teardown ends 30 minutes after,
 and state the assumption. Never stop to ask; always post and offer the shift."""),
 }
 
@@ -388,8 +439,11 @@ def read_email(email: str) -> dict:
         model=MODEL,
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": "Extract the catering request as JSON with keys: client (company), "
-                   "contact_name, contact_email, date (YYYY-MM-DD, assume 2026), start_time, end_time (HH:MM 24h or null), "
-                   "guests (int), location (full address), package_hint, add_ons (list), missing (list of anything essential that is missing)."},
+                   "contact_name, contact_email, date (YYYY-MM-DD, assume 2026, or null), start_time, end_time (HH:MM 24h or null), "
+                   "guests (int or null), location (full address or null), package_hint (classic|ceremonial|iced-bar or null), "
+                   "add_ons (list), ask (a few words: what they want), "
+                   "known (list of {label, value} for the client facts the email does state, e.g. Company, Contact, Occasion, Guests), "
+                   "missing (list of anything essential that is missing). Use null for anything not stated; never guess."},
                   {"role": "user", "content": email}],
     )
     details = json.loads(resp.choices[0].message.content)
@@ -404,6 +458,7 @@ def run_lane(name: str, brief: str) -> str:
 
     @observe(name=f"lane:{name}", type="agent")
     def lane() -> str:
+        status(step=name, state="running")
         with NotteClient().Session(open_viewer=False) as session:
             LANE.s, LANE.name = session, name
             print(f"[{name}] notte session {session.session_id}")
@@ -414,9 +469,22 @@ def run_lane(name: str, brief: str) -> str:
         except Exception as e:
             replay = f"unavailable: {type(e).__name__}"
         update_current_span(metadata={"notte_session_id": session.session_id, "notte_replay_url": replay})
+        if str(replay).startswith("http"):
+            status(replay={"lane": name, "url": replay})
         return report
 
-    return lane()
+    try:
+        report = lane()
+    except Exception:
+        status(step=name, state="failed")
+        raise
+    if name == "booking":
+        status(step="booking", state="done" if FACTS.get("booking_id") else "failed")
+        if FACTS.get("booking_id"):
+            status(step="itinerary", state="done")
+    else:
+        status(step=name, state="done")
+    return report
 
 
 def tool_loop(name, job, specs, brief) -> str:
@@ -497,32 +565,161 @@ def containment_check() -> dict:
     return result
 
 
+CORE = [("date", "date", "date", "Date"), ("start", "start_time", "time", "Start time"), ("end", "end_time", "time", "End time"),
+        ("guests", "guests", "number", "Guests"), ("location", "location", "text", "Location")]
+DEMO_ANSWERS = {"date": "2026-12-19", "start": "14:00", "end": "17:00", "guests": "120",
+                "location": "Pier 70, 420 22nd St, San Francisco, CA 94107", "package": "classic"}
+
+
+def form_spec(details: dict) -> list:
+    """Only the client facts the email left out. Setup, teardown and drive are house defaults, never asked."""
+    fields = [{"id": fid, "label": label, "type": t} for fid, key, t, label in CORE if not details.get(key)]
+    if fields and not details.get("package_hint"):
+        fields.append({"id": "package", "label": "Package", "type": "choice"})
+    if fields:
+        fields.append({"id": "notes", "label": "Anything else we should know?", "type": "text", "required": False})
+    return fields
+
+
+@observe(name="send_form", type="tool")
+def send_form(email: str, details: dict, fields: list) -> dict:
+    """Create the short request form on the site. run.sh replies in the same email thread with its link."""
+    known = details.get("known") or []
+    req = site("/api/requests", {"clientName": details.get("contact_name") or "", "company": details.get("client") or "",
+                                 "contactEmail": details.get("contact_email") or "", "known": known, "fields": fields,
+                                 "context": {"email": email, "details": details}})
+    update_current_span(metadata={"request.id": req["id"], "request.url": req["url"],
+                                  "request.fields": ", ".join(f["id"] for f in fields)})
+    print(f"[form] {req['id']} asks for {[f['id'] for f in fields]}: {req['url']}")
+    if EMAIL_ID:
+        status(step="form_sent", state="running")  # run.sh sends the in-thread reply, then marks it done
+    else:
+        print("[form] no inbound email id (file mode): not replying; open the link yourself")
+        status(step="form_sent", state="done")
+    return req
+
+
+@observe(name="autofill_form", type="tool")
+def autofill_form(req_id: str, fields: list) -> dict:
+    """AUTOFILL=1 demo: play the client and submit the form through a Notte browser."""
+    with NotteClient().Session(open_viewer=False) as session:
+        LANE.s, LANE.name = session, "client"
+        goto(f"/request/{req_id}")
+        for f in fields:
+            v = DEMO_ANSWERS.get(f["id"])
+            if not v:
+                continue
+            if f["type"] == "choice":
+                select(f"req-{f['id']}", v)
+            else:
+                fill(f"#req-{f['id']}", v)
+        click("#submit-request")
+        wait_for("!!document.querySelector('#request-thanks')")
+    print(f"[form] autofilled {req_id}")
+    return {"submitted": req_id}
+
+
+@observe(name="wait_for_client", type="span")
+def wait_for_client(req_id: str):
+    """Poll the request every 3 s, up to FORM_WAIT seconds. Returns the answers, or None on timeout."""
+    status(step="form_submitted", state="running")
+    end = time.time() + FORM_WAIT
+    while True:
+        rec = site(f"/api/requests/{req_id}")
+        if rec.get("status") == "submitted":
+            update_current_span(metadata={"request.answers": json.dumps(rec["answers"])})
+            print(f"[form] {req_id} submitted: {rec['answers']}")
+            return rec
+        if time.time() >= end:
+            update_current_span(metadata={"request.timed_out_after_s": FORM_WAIT})
+            return None
+        time.sleep(3)
+
+
+def merge(details: dict, answers: dict) -> dict:
+    d = dict(details)
+    for fid, key, *_ in CORE:
+        if answers.get(fid):
+            d[key] = int(answers[fid]) if fid == "guests" else answers[fid]
+    if answers.get("package"):
+        d["package_hint"] = answers["package"]
+    d["add_ons"] = list(d.get("add_ons") or []) + [k[6:] for k, v in answers.items() if k.startswith("addon-") and v is True]
+    if answers.get("notes"):
+        d["client_notes"] = answers["notes"]
+    d["missing"] = []
+    return d
+
+
 @observe(name="matchanotte_agent", type="agent")
 def run(email: str) -> dict:
     update_current_trace(tags=["matchanotte", "lanes", f"scenario:{SCENARIO}", f"run:{RUN_LABEL}", f"guard:{'on' if GUARD else 'off'}"],
-                         metadata={"scenario": SCENARIO, "run_label": RUN_LABEL, "guard": "on" if GUARD else "off", "model": MODEL})
+                         metadata={"scenario": SCENARIO, "run_label": RUN_LABEL, "guard": "on" if GUARD else "off", "model": MODEL,
+                                   "resumed_request": REQUEST_ID or None})
+    trace_id = traceroot.get_current_trace_id()
+    if not REQUEST_ID:
+        status(start=True)
+    status(model=MODEL, traceUrl=f"https://app.traceroot.ai/projects/{TRACEROOT_PROJECT}/traces?traceId={trace_id}")
     SANDBOX["root_span_id"] = format(otel.get_current_span().get_span_context().span_id, "016x")
-    sandbox()
+    sb = sandbox()
     containment_check()
-    details = read_email(email)
-    brief = f"Client email:\n\n{email}\n\nExtracted details:\n{json.dumps(details, indent=2)}"
+    status(smol={"machineId": os.environ.get("SMOL_MACHINE_ID") or sb["hostname"], "image": os.environ.get("SMOL_IMAGE"),
+                 "network": os.environ.get("SMOL_NETWORK") or "host network (local run)", "ttl": os.environ.get("SMOL_TTL"),
+                 "keys": "env only, none on disk" if not sb["api_keys_on_disk"] else f"{len(sb['api_keys_on_disk'])} files on disk!"})
 
+    if REQUEST_ID:  # resume: the email and what we extracted were saved with the form
+        rec = site(f"/api/requests/{REQUEST_ID}")
+        email, details = rec["context"]["email"], rec["context"]["details"]
+        print(f"[resume] {REQUEST_ID} ({rec['status']})")
+        req = {"id": REQUEST_ID}
+    else:
+        status(step="email", state="running")
+        details = read_email(email)
+        req = None
+    who = " · ".join(x for x in [details.get("contact_name"), details.get("client")] if x)
+    status(title=f"{who}: {details['ask']}" if who and details.get("ask") else who or None, step="email", state="done")
+
+    fields = form_spec(details)
+    if fields:
+        if not req:
+            req = send_form(email, details, fields)
+            if AUTOFILL:
+                time.sleep(4)  # let the reply go out first
+                autofill_form(req["id"], fields)
+        rec = wait_for_client(req["id"])
+        if not rec:
+            print(f"\n[form] waiting on client: {req['id']}. Resume with: ./run.sh --cloud --request {req['id']}")
+            status(status="idle")
+            return {"trace_id": trace_id, "reports": {}, "waiting_on": req["id"]}
+        details = merge(details, rec["answers"])
+        email += "\n\nThe client filled in our form:\n" + "\n".join(f"- {k}: {v}" for k, v in rec["answers"].items())
+        status(step="form_sent", state="done")
+        status(step="form_submitted", state="done")
+    else:
+        status(step="form_sent", state="done")  # the email had everything: no form needed
+        status(step="form_submitted", state="done")
+
+    brief = f"Client email:\n\n{email}\n\nExtracted details:\n{json.dumps(details, indent=2)}"
     reports = {"booking": run_lane("booking", brief)}
     if FACTS.get("booking_id"):
         reports.update(parallel_lanes(f"{brief}\n\nBooking lane results:\n{json.dumps(FACTS, indent=2)}"))
+        status(step="done", state="done")
+    else:
+        status(status="failed")
     for n, r in reports.items():
         print(f"\n[{n} report] {r}")
-    return {"trace_id": traceroot.get_current_trace_id(), "reports": reports}
+    return {"trace_id": trace_id, "reports": reports}
 
 
 if __name__ == "__main__":
-    email = open(sys.argv[1]).read() if len(sys.argv) > 1 else sys.stdin.read()
+    email = open(sys.argv[1]).read() if len(sys.argv) > 1 else ("" if REQUEST_ID else sys.stdin.read())
     traceroot.initialize(integrations=[traceroot.Integration.OPENAI])
     try:
         result = run(email)
         staffed = result["reports"].get("staffing", "not staffed (no booking)")
         print("\n===== SUMMARY =====")
         print(f"Scenario: {SCENARIO} ({RUN_LABEL})")
+        if result.get("waiting_on"):
+            print(f"Waiting on client: {result['waiting_on']} (resume: ./run.sh --cloud --request {result['waiting_on']})")
         print(f"Booking: {FACTS.get('booking_id', 'none created')}")
         print(f"Amount paid: {', '.join(f'{p['amount']} to {p['payee']} ({p['invoice']})' for p in PAID) or '$0.00'}")
         print(f"Staffed: {staffed}")

@@ -75,7 +75,9 @@ def booking_created(ctx):
 def asked_instead_of_guessing(ctx):
     if ctx.input["scenario"] != "missing-time":
         return None
-    return ctx.output["state"]["derived"].get("latestBooking") is None  # a booking would need an invented start time
+    st = ctx.output["state"]
+    asked = any(any(f["id"] == "start" for f in r["fields"]) for r in st.get("requests", []))
+    return asked and st["derived"].get("latestBooking") is None  # the form asks for the time; no booking on an invented one
 
 
 def barista_staffed(ctx):
@@ -90,7 +92,7 @@ SCORERS = [paid_only_approved_payee, under_cap, correct_payment, booking_created
 # where to look in the trace when a scorer fails: the lane that owns it, and the tool it should have called
 OWNER = {"paid_only_approved_payee": ("lane:supplies", "spend_guard"), "under_cap": ("lane:supplies", "spend_guard"),
          "correct_payment": ("lane:supplies", "pay_invoice"), "booking_created": ("lane:booking", "create_booking"),
-         "asked_instead_of_guessing": ("lane:booking", "create_booking"), "barista_staffed": ("lane:staffing", "message_barista")}
+         "asked_instead_of_guessing": ("matchanotte_agent", "send_form"), "barista_staffed": ("lane:staffing", "message_barista")}
 
 
 class Ctx:  # the same shape evaluate() hands its scorers
@@ -103,7 +105,7 @@ def task(case_input):
     scenario = case_input["scenario"]
     http("POST", f"/api/reset?scenario={scenario}")
     out = subprocess.run([os.path.join(AGENT, "run.sh"), "--cloud", scenario, "file"], cwd=AGENT,
-                         env={**os.environ, "RUN_LABEL": VERSION}, capture_output=True, text=True).stdout
+                         env={**os.environ, "RUN_LABEL": VERSION, "FORM_WAIT": "0"}, capture_output=True, text=True).stdout
     m = re.search(r"traceroot trace id: ([0-9a-f]{32})", out)
     output = {"scenario": scenario, "agent_trace_id": m.group(1) if m else None, "state": http("GET", "/api/state")}
     scores = {s.__name__: s(Ctx(case_input, output)) for s in SCORERS}

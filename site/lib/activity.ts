@@ -21,5 +21,10 @@ export function activityFeed(s: SandboxState, limit = 60): ActivityEvent[] {
     const where = ch?.kind === "dm" ? (m.author === "manager" ? `to ${ch.name}` : "") : `in #${ch?.name}`;
     ev.push({ at: m.at, source: "Smol Teams", kind: "message", text: `${where ? `${who} ${where}` : who}: ${m.text}` });
   }
+  for (const r of s.requests ?? []) {
+    const who = r.clientName || r.contactEmail || "Client";
+    ev.push({ at: r.createdAt, source: "Trace HQ", kind: "email", text: `Form ${r.id} sent to ${who}`, href: `/request/${r.id}` });
+    if (r.submittedAt) ev.push({ at: r.submittedAt, source: "Trace HQ", kind: "email", text: `${who} submitted ${r.id}`, href: `/request/${r.id}` });
+  }
   return ev.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }

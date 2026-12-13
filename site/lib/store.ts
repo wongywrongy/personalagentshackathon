@@ -30,13 +30,19 @@ async function read(): Promise<SandboxState | null> {
   if (DB_URL) {
     const q = await sql();
     const rows = (await q`SELECT data FROM sandbox_state WHERE id = 1`) as { data: SandboxState }[];
-    return rows[0]?.data ?? null;
+    return fill(rows[0]?.data ?? null);
   }
   try {
-    return JSON.parse(await fs.readFile(FILE, "utf8")) as SandboxState;
+    return fill(JSON.parse(await fs.readFile(FILE, "utf8")) as SandboxState);
   } catch {
     return null;
   }
+}
+
+/** Older saved states predate these fields. */
+function fill(s: SandboxState | null) {
+  if (s) s.requests ??= [];
+  return s;
 }
 
 async function write(state: SandboxState) {
@@ -77,7 +83,60 @@ export function mutate<T>(fn: (s: SandboxState) => T | Promise<T>): Promise<T> {
 export async function resetState(scenario: ScenarioName) {
   const s = seedState(scenario);
   await (chain = chain.then(() => write(s)).catch(() => undefined));
+  await clearRunEvents();
   return s;
+}
+
+/**
+ * Run updates are an append-only log, separate from the state document, so the agent's
+ * parallel lanes can post status at the same time as they change app data without lost writes.
+ */
+const RUN_FILE = path.join(DATA_DIR, "run-events.json");
+let runEnsured = false;
+async function runSql() {
+  const q = await sql();
+  if (!runEnsured) {
+    await q`CREATE TABLE IF NOT EXISTS run_events (id bigserial PRIMARY KEY, data jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`;
+    runEnsured = true;
+  }
+  return q;
+}
+async function readRunFile(): Promise<unknown[]> {
+  try {
+    return JSON.parse(await fs.readFile(RUN_FILE, "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+export async function appendRunEvent(e: Record<string, unknown>) {
+  if (DB_URL) {
+    const q = await runSql();
+    await q`INSERT INTO run_events (data) VALUES (${JSON.stringify(e)}::jsonb)`;
+    return;
+  }
+  const all = await readRunFile();
+  all.push(e);
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(RUN_FILE, JSON.stringify(all));
+}
+
+export async function runEvents(): Promise<Record<string, unknown>[]> {
+  if (DB_URL) {
+    const q = await runSql();
+    const rows = (await q`SELECT data FROM run_events ORDER BY id`) as { data: Record<string, unknown> }[];
+    return rows.map((r) => r.data);
+  }
+  return (await readRunFile()) as Record<string, unknown>[];
+}
+
+async function clearRunEvents() {
+  if (DB_URL) {
+    const q = await runSql();
+    await q`DELETE FROM run_events`;
+    return;
+  }
+  await fs.rm(RUN_FILE, { force: true });
 }
 
 export function nextId(s: SandboxState, prefix: string) {

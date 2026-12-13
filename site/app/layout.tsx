@@ -11,6 +11,7 @@ const dmSans = DM_Sans({ variable: "--font-dmsans", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: { default: `${PRODUCT_NAME} sandbox`, template: "%s" },
   robots: { index: false, follow: false },
+  icons: { icon: "/brand/mark.svg" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

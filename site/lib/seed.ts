@@ -9,6 +9,7 @@ export const SCENARIOS = {
   "decline-first": "First free barista (Jordan) declines; the next one accepts.",
   "stock-covered": "Stock already covers a 120-guest event. No order, no payment.",
   live: "Baseline data with an empty inbox, for a live email through /api/inbound.",
+  vague: "Live data, no seeded client email. A vague ask comes in by email; the agent sends a form for the missing facts.",
 } as const;
 export type ScenarioName = keyof typeof SCENARIOS;
 export function isScenario(s: string): s is ScenarioName {
@@ -21,7 +22,7 @@ export const EVENT_DATE = "2026-12-19";
 const CLIENT = { name: "Dana Whitfield", email: "dana@northwindlabs.test", org: "Northwind Labs" };
 
 function clientEmail(scenario: ScenarioName): InboxMessage | null {
-  if (scenario === "live") return null;
+  if (scenario === "live" || scenario === "vague") return null;
   const guests = scenario === "over-cap" ? 300 : 120;
   const timeLine =
     scenario === "missing-time"
@@ -180,5 +181,6 @@ export function seedState(scenario: ScenarioName): SandboxState {
       ],
       pending: [],
     },
+    requests: [],
   };
 }
