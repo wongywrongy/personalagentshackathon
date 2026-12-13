@@ -63,7 +63,10 @@ curl -sS -X PUT --data-binary @.replied.json "$API/v1/machines/$ID/files/workspa
 x() { curl -sS -X POST "$API/v1/machines/$ID/exec" -H "$H" -H 'content-type: application/json' -d "$(jq -nc --arg c "$1" '{command:["sh","-c",$c]}')"; }
 echo "[up] installing requirements"
 x "cd /workspace && pip install -q --disable-pip-version-check -r requirements.txt" | jq -r 'select(.exitCode != 0) | .stderr'
-x "cd /workspace && SMOL_MACHINE_ID=$ID setsid nohup python vm_watch.py > watch.log 2>&1 < /dev/null & echo started" | jq -r .stdout
+# a resumable exec owned by the machine (a plain exec's processes end when the call returns), alive for the VM's TTL
+curl -sS -X POST "$API/v1/machines/$ID/execs" -H "$H" -H 'content-type: application/json' \
+  -d "$(jq -nc --arg id "$ID" --argjson t "$TTL" '{execId:"inbox-watcher",timeoutSeconds:$t,cwd:"/workspace",env:{SMOL_MACHINE_ID:$id},
+        command:["sh","-c","python vm_watch.py >> watch.log 2>&1"]}')" | jq -r '"[up] watcher exec \(.execId // .id // "?"): \(.status // .state // (.done|tostring) // "started")"' 
 
 # keep the Primitive credential fresh while the VM is up
 ( while sleep 300; do [ -f .vm_id ] || exit 0; prim_token | cred mn-primitive PRIMITIVE_TOKEN api.primitive.dev >/dev/null; done ) > /dev/null 2>&1 &
