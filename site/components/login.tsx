@@ -53,12 +53,12 @@ export function LoginPage({ app, home, error }: { app: AppId; home: string; erro
                 <li key={a} className="flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3">
                   <span className="size-1.5 rounded-full bg-[#4ade80]" />
                   <span className="font-medium">{a}</span>
-                  <span className="text-white/50">{b}</span>
+                  <span className="text-white/65">{b}</span>
                 </li>
               ))}
             </ul>
           </div>
-          <div className="text-[12px] text-white/40">Trace HQ for Steep Studio</div>
+          <div className="text-[12px] text-white/60">Trace HQ for Steep Studio</div>
         </section>
         <section className="flex items-center justify-center px-8">
           <div className="page-enter w-full max-w-[360px]">
@@ -74,7 +74,7 @@ export function LoginPage({ app, home, error }: { app: AppId; home: string; erro
   if (app === "primitive") {
     return (
       <main data-brand="primitive" className="min-h-screen">
-        <header className="border-b-[3px] border-[#d9480f] bg-[#13283b]">
+        <header className="border-b-[3px] border-[#c2410c] bg-[#13283b]">
           <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-2.5 px-6 text-white">
             <PrimitiveMark />
             <span className="leading-tight"><span className="block text-[15px] font-semibold">Primitive Wholesale</span><span className="block text-[11px] uppercase tracking-[0.08em] text-white/55">Café and tea supply</span></span>
@@ -93,7 +93,7 @@ export function LoginPage({ app, home, error }: { app: AppId; home: string; erro
               ["Holiday cutoff", "Orders placed by Dec 18 deliver before Dec 24 in San Francisco."],
               ["Net 14 terms", "Invoices are payable by card or ACH from the Invoices page."],
             ].map(([t, d]) => (
-              <div key={t} className="border-l-[3px] border-[#d9480f] bg-surface px-5 py-4">
+              <div key={t} className="border-l-[3px] border-[#c2410c] bg-surface px-5 py-4">
                 <div className="text-sm font-semibold">{t}</div>
                 <div className="mt-1 text-sm text-muted">{d}</div>
               </div>

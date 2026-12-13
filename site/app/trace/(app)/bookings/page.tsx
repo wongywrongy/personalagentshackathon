@@ -35,7 +35,7 @@ export default async function Page({ searchParams }: PageProps<"/trace/bookings"
       </form>
       <div className="card">
         {rows.length === 0 ? (
-          <Empty>No bookings match.</Empty>
+          <Empty>No bookings match these filters. <Link href="/trace/bookings" className="link">Clear filters</Link></Empty>
         ) : (
           <table className="table" id="bookings-table">
             <thead>
@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: PageProps<"/trace/bookings"
             <tbody>
               {rows.map((b) => (
                 <RowLink key={b.id} href={`/trace/bookings/${b.id}`} id={`booking-${b.id}`}>
-                  <td><Link className="link font-mono text-[13px]" href={`/trace/bookings/${b.id}`}>{b.id}</Link></td>
+                  <td><Link className="font-mono text-[13px] text-muted hover:text-ink" href={`/trace/bookings/${b.id}`}>{b.id}</Link></td>
                   <td>
                     <div className="font-medium">{b.client}</div>
                     <div className="text-[12px] text-muted">{b.contactName}</div>

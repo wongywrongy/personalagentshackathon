@@ -9,7 +9,7 @@ import { getState } from "@/lib/store";
 
 export const metadata = { title: "Overview" };
 
-const SRC: Record<Source, string> = { "Trace HQ": "#0a0a0a", "Primitive Wholesale": "#d9480f", "Smol Teams": "#6d3fc0" };
+const SRC: Record<Source, string> = { "Trace HQ": "#0a0a0a", "Primitive Wholesale": "#c2410c", "Smol Teams": "#6d3fc0" };
 const KIND_ICON = { email: Mail, booking: CalendarDays, order: Package, payment: CreditCard, shift: UserCheck, message: MessageSquare } as const;
 
 export default async function Page() {

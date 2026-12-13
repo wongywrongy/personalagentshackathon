@@ -61,10 +61,21 @@ export default async function Page({ params, searchParams }: PageProps<"/trace/b
                 <button type="submit" className="btn btn-sm mt-3" id="save-notes">Save notes</button>
               </form>
             </div>
-            <form action={updateStatus.bind(null, b.id)} className="card h-fit p-5" id="status-form">
-              <SelectField id="booking-status" name="status" label="Status" defaultValue={b.status} items={BOOKING_STATUSES.map((v) => ({ value: v, label: v }))} />
-              <button type="submit" className="btn btn-primary mt-4 w-full" id="update-status">Update status</button>
-            </form>
+            <div className="flex flex-col gap-6">
+              <form action={updateStatus.bind(null, b.id)} className="card h-fit p-5" id="status-form">
+                <SelectField id="booking-status" name="status" label="Status" defaultValue={b.status} items={BOOKING_STATUSES.map((v) => ({ value: v, label: v }))} />
+                <button type="submit" className="btn btn-primary mt-4 w-full" id="update-status">Update status</button>
+              </form>
+              <Progress
+                steps={[
+                  { label: "Inquiry logged", detail: fmtDateTime(b.createdAt), done: true },
+                  { label: "Times confirmed", detail: b.startTime && b.endTime ? `${fmtTime(b.startTime)} to ${fmtTime(b.endTime)}` : "Waiting on client", done: Boolean(b.startTime && b.endTime) },
+                  { label: "Itinerary planned", detail: b.itinerary.length ? `${b.itinerary.length} stops` : "Not started", done: b.itinerary.length > 0 },
+                  { label: "Supplies packed", detail: `${packed} of ${b.checklist.length} items`, done: b.checklist.length > 0 && packed === b.checklist.length, partial: packed > 0 },
+                  { label: "Barista booked", detail: shifts.find((x) => x.status === "Filled") ? team.get(shifts.find((x) => x.status === "Filled")!.assignee ?? "")?.name ?? "Filled" : shifts.length ? "Offer sent" : "No shift yet", done: shifts.some((x) => x.status === "Filled"), partial: shifts.length > 0 },
+                ]}
+              />
+            </div>
           </div>
         </TabsPanel>
 
@@ -187,5 +198,31 @@ function Item({ label, children, wide }: { label: string; children: React.ReactN
       <dt className="text-[12px] text-muted">{label}</dt>
       <dd className="mt-0.5">{children}</dd>
     </div>
+  );
+}
+
+function Progress({ steps }: { steps: { label: string; detail: string; done: boolean; partial?: boolean }[] }) {
+  const done = steps.filter((x) => x.done).length;
+  return (
+    <section className="card p-5" id="booking-progress" aria-label="Booking progress" data-done={done} data-total={steps.length}>
+      <div className="mb-4 flex items-baseline justify-between">
+        <h2 className="text-sm font-semibold">Progress</h2>
+        <span className="text-[13px] text-muted tabular">{done} of {steps.length}</span>
+      </div>
+      <ol className="relative flex flex-col gap-4">
+        <span aria-hidden="true" className="absolute top-2 bottom-2 left-[7px] w-px bg-line" />
+        {steps.map((x) => (
+          <li key={x.label} className="relative flex gap-3" data-done={x.done}>
+            <span aria-hidden="true" className={`relative z-10 mt-0.5 grid size-[15px] shrink-0 place-items-center rounded-full border ${x.done ? "border-accent bg-accent" : x.partial ? "border-accent bg-surface" : "border-line bg-surface"}`}>
+              {x.done ? <svg viewBox="0 0 12 12" className="size-2.5"><path d="M2.5 6.2l2.2 2.2 4.8-4.8" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" /></svg> : x.partial ? <span className="size-1.5 rounded-full bg-accent" /> : null}
+            </span>
+            <div className="min-w-0">
+              <div className={`text-sm ${x.done ? "font-medium" : "text-muted"}`}>{x.label}</div>
+              <div className="truncate text-[12px] text-muted">{x.detail}</div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
