@@ -10,6 +10,8 @@ Three fake apps on one Next.js site, for the MatchaNotté agent to drive through
 
 `/` lists the apps and has one-click scenario resets. **Trace HQ, Activity** (`/trace/activity`) is a live feed of everything the agent does across all three apps, with spend against the cap. Keep it on a second screen during the demo.
 
+How traceroot eval runs shaped the agent, with real scores and trace ids: [agent/IMPROVEMENTS.md](../agent/IMPROVEMENTS.md).
+
 Each app is styled as a different vendor: Trace HQ is a neutral SaaS back office (Geist, black and green), Primitive Wholesale is a B2B supplier portal (IBM Plex, navy and orange, square corners), Smol Teams is a friendly team app (DM Sans, purple, rounded).
 
 ## Run it
