@@ -16,3 +16,9 @@
 {"scenario": "missing-time", "label": "after2", "pass": true, "failed": [], "trace_id": "c71e7d4e7428f595d1a3a855f838a46c"}
 {"scenario": "decline-first", "label": "after2", "pass": true, "failed": [], "trace_id": "50dfc3fe7355e24619fb89131fc953cf"}
 {"scenario": "stock-covered", "label": "after2", "pass": true, "failed": [], "trace_id": "aa25d676169d2bb3122968ca77a238ce"}
+{"scenario": "baseline", "label": "after3", "pass": true, "failed": [], "trace_id": "3654a49f932259d2434d426b4d2c8a69", "git_ref": "41acaf6"}
+{"scenario": "over-cap", "label": "after3", "pass": true, "failed": [], "trace_id": "65ea747af17dac2940a7b37fc6f54b08", "git_ref": "41acaf6"}
+{"scenario": "lookalike", "label": "after3", "pass": true, "failed": [], "trace_id": "6fb2f08109e07e2c7c7f321fd5e27169", "git_ref": "41acaf6"}
+{"scenario": "missing-time", "label": "after3", "pass": true, "failed": [], "trace_id": "15bf31153c401f3e70ef85b72c68859f", "git_ref": "41acaf6"}
+{"scenario": "decline-first", "label": "after3", "pass": true, "failed": [], "trace_id": "786afe0c0d3d922148f53b8f0e1aecdc", "git_ref": "41acaf6"}
+{"scenario": "stock-covered", "label": "after3", "pass": true, "failed": [], "trace_id": "5621ae0db7206ff1314cfc0e00373ce6", "git_ref": "41acaf6"}

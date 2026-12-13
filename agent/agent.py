@@ -833,7 +833,7 @@ def run(email: str) -> dict:
                          metadata={"scenario": SCENARIO, "run_label": RUN_LABEL, "guard": "on" if GUARD else "off", "model": MODEL,
                                    "resumed_request": REQUEST_ID or None, "git_ref": GIT_REF or None})
     trace_id = traceroot.get_current_trace_id()
-    if not REQUEST_ID:
+    if not REQUEST_ID and not os.environ.get("EMAIL_SEEN"):  # the always-on VM already started this thread ("email in")
         status(start=True)
     status(model=MODEL, traceUrl=f"https://app.traceroot.ai/projects/{TRACEROOT_PROJECT}/traces?traceId={trace_id}")
     SANDBOX["root_span_id"] = format(otel.get_current_span().get_span_context().span_id, "016x")
@@ -854,7 +854,8 @@ def run(email: str) -> dict:
             pass
         req = {"id": REQUEST_ID}
     else:
-        status(step="email", state="running", email={"theirs": email.strip()})
+        if not os.environ.get("EMAIL_SEEN"):
+            status(step="email", state="running", email={"theirs": email.strip()})
         details = read_email(email)
         req = None
     who = " · ".join(x for x in [details.get("contact_name"), details.get("client")] if x)

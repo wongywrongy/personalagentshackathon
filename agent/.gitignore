@@ -5,3 +5,5 @@ evals_logs/
 .handled.json
 .resumed.json
 .replied.json
+.vm_id
+.vm_refresh.pid
