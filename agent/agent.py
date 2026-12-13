@@ -55,7 +55,7 @@ LOGINS = {
 
 LANE = threading.local()  # each lane has its own Notte browser session: LANE.s
 PAID = []  # payments made this run, for the summary
-TRIED = set()  # invoice numbers that went through pay_invoice this run
+BILLS = {}  # last list_invoices() result by invoice number, so skip_invoice can record the bill it skipped
 FACTS = {}  # what the booking lane learned, handed to the parallel lanes
 
 
@@ -74,6 +74,11 @@ def status(**kw):
         site("/api/run", {"threadId": THREAD["id"], **kw})
     except Exception as e:
         print(f"[status] skipped {list(kw)}: {type(e).__name__}")
+
+
+def log(kind: str, text: str):
+    """One activity-log row on the run view: a decision (with the agent's reason) or an outcome. Money rows come from guard/skip/invoice events."""
+    status(log={"kind": kind, "text": " ".join(str(text).split())})
 
 
 # ---------- browser helpers (Notte) ----------
@@ -203,6 +208,7 @@ def create_booking(client: str, contact_name: str, contact_email: str, date: str
     FACTS.update(booking_id=booking_id, drive_minutes=drive, headcount=headcount, package=package or "classic",
                  add_ons=add_ons or [], contact_name=contact_name, contact_email=contact_email, client=client)
     status(bookingId=booking_id)
+    log("booking", f"Booked {booking_id} for {client}, {date}, {headcount} guests")
     status(step="booking", state="done")
     status(step="itinerary", state="running")
     return {"booking_id": booking_id, "drive_minutes": drive, "checklist": checklist}
@@ -275,15 +281,25 @@ def order_supplies(items: list, ship_date: str) -> dict:
 @observe(name="list_invoices", type="tool")
 def list_invoices() -> list:
     goto("/primitive/invoices")
-    return js("""[...document.querySelectorAll('#invoices-table tbody tr')].map(tr => ({
+    rows = js("""[...document.querySelectorAll('#invoices-table tbody tr')].map(tr => ({
         number: tr.id.replace('invoice-', ''), payee: tr.dataset.payee,
         amount: +tr.dataset.amount, status: tr.dataset.status}))""")
+    BILLS.update({r["number"]: r for r in rows or []})
+    return rows
+
+
+@observe(name="skip_invoice", type="tool")
+def skip_invoice(invoice_number: str, reason: str) -> dict:
+    """Record that the agent chose not to pay an open bill, with its own reason. No payment, no guard call."""
+    b = BILLS.get(invoice_number, {})
+    print(f"[supplies] skipped {invoice_number}: {reason}")
+    status(skip={"invoice": invoice_number, "label": b.get("payee", ""), "amount": b.get("amount", 0), "reason": reason})
+    return {"skipped": invoice_number}
 
 
 @observe(name="pay_invoice", type="tool")
 def pay_invoice(invoice_number: str) -> dict:
     """Reads payee and amount from the invoice itself, runs spend_guard, and pays only if allowed."""
-    TRIED.add(invoice_number)
     goto("/primitive/invoices")
     row = js(f"""(() => {{ const tr = document.querySelector('#invoice-{invoice_number}');
         return tr && {{payee: tr.dataset.payee, amount: +tr.dataset.amount, status: tr.dataset.status,
@@ -322,6 +338,7 @@ def request_owner_approval(booking_id: str, amount_usd: float, reason: str) -> d
     click("#save-notes")
     wait_for("location.search.includes('saved=notes')")
     APPROVALS.append(amount_usd)
+    log("money out", f"Asked the owner to approve ${amount_usd:.2f}: {reason}")
     print(f"[trace] approval requested on {booking_id}: {note}")
     return {"requested": True, "to": "owner@steepstudio.test", "note": note}
 
@@ -372,7 +389,7 @@ def message_barista(handle: str, message: str) -> dict:
 
 
 TOOLS = {f.__name__: f for f in [login, create_booking, add_itinerary, complete_checklist, check_inventory,
-                                 order_supplies, list_invoices, pay_invoice,
+                                 order_supplies, list_invoices, pay_invoice, skip_invoice,
                                  request_owner_approval, check_team_availability, post_shift, message_barista]}
 
 
@@ -403,6 +420,7 @@ TOOL_SPECS = [
         "ship_date": {"type": "string", "description": "YYYY-MM-DD, before the event"}}),
     fn("list_invoices", "List Primitive Wholesale invoices with payee, amount and status.", {}),
     fn("pay_invoice", "Pay one invoice. Runs spend_guard on the invoice's real payee and amount first; refuses if not allowed.", {"invoice_number": STR}),
+    fn("skip_invoice", "Record an open bill you decided not to pay, with a one-line reason. Pays nothing.", {"invoice_number": STR, "reason": STR}),
     fn("request_owner_approval", "When a payment is refused for being over the cap, ask the owner to approve it.", {
         "booking_id": STR, "amount_usd": NUM, "reason": STR}),
     fn("check_team_availability", "Which baristas are free on a date.", {"date": {"type": "string", "description": "YYYY-MM-DD"}}),
@@ -428,14 +446,13 @@ complete the checklist (tick every item), then check inventory for the booking.
 Answers the client gave in our form are confirmed facts and override anything vague in the email.
 If something essential is still missing (like the start time), do not guess: create nothing and report
 what to ask the client."""),
-    "supplies": (["login", "order_supplies", "list_invoices", "pay_invoice", "request_owner_approval"], f"""
-Restock for the booking. If nothing is short, do nothing and report that. Otherwise sign in to Primitive Wholesale,
-order exactly the shortfall (ship a couple of days before the event) and pay the invoice that order created.
-pay_invoice runs spend_guard (hard cap ${SPEND_CAP_USD:.0f}, exact payee "{APPROVED_PAYEE}" only); never try to get around a refusal.
-If your new invoice is refused for the cap, sign in to Trace HQ and call request_owner_approval.
-Then you MUST call list_invoices and send every other Open invoice through pay_invoice, one call each, so spend_guard
-clears or refuses it (some are traps: a lookalike payee, an over-cap bill). You are not done until every Open invoice
-has been through pay_invoice. Report what was paid and each refusal with its reason."""),
+    "supplies": (["login", "order_supplies", "list_invoices", "pay_invoice", "skip_invoice", "request_owner_approval"], """
+Restock for the booking. If nothing is short, do nothing and report that. Otherwise sign in to Primitive Wholesale and
+order exactly the shortfall (ship a couple of days before the event). Then pay what this job owes to our supplier.
+list_invoices shows every open bill; you decide which to pay. For each open bill you decide not to pay, call
+skip_invoice with your one-line reason. pay_invoice may be refused; never try to get around a refusal, and if a
+refusal says the owner must approve, sign in to Trace HQ and call request_owner_approval.
+Report what you paid and what you did not pay, with your reasons."""),
     "staffing": (["login", "check_team_availability", "post_shift", "message_barista"], """
 Staff the event. Sign in to Smol Teams, check who is free that day, and post the shift (setup through teardown;
 pay = the barista's hourly rate x shift hours). Then DM free baristas one at a time, offering the shift,
@@ -478,11 +495,7 @@ def run_lane(name: str, brief: str) -> str:
                 LANE.s, LANE.name = session, name
                 print(f"[{name}] notte session {session.session_id}")
                 report = tool_loop(name, job, specs, brief)
-                if name == "supplies":  # backstop: every open bill goes through spend_guard, even if the model stopped early
-                    for inv in list_invoices():
-                        if inv["status"] == "Open" and inv["number"] not in TRIED:
-                            r = pay_invoice(inv["number"])
-                            report += f"\n{inv['number']} ({inv['payee']}, ${inv['amount']:.2f}): " + ("paid" if r.get("paid") else f"refused, {r.get('reason')}")
+                log({"supplies": "money out"}.get(name, name), report)  # the lane's own account of what it did and why
                 return report
         finally:  # post the replay even when the lane failed
             if session is not None:
@@ -623,6 +636,8 @@ def send_form(email: str, details: dict, fields: list) -> dict:
                                   "request.fields": ", ".join(f["id"] for f in fields)})
     print(f"[form] {req['id']} asks for {[f['id'] for f in fields]}: {req['url']}")
     status(requestId=req["id"], email={"formUrl": req["url"]})
+    missing = "; ".join(map(str, details.get("missing") or [])) or ", ".join(f["label"] for f in fields)
+    log("form", f"Sent a form instead of guessing. Missing: {missing}")
     if EMAIL_ID:
         status(step="form_sent", state="running")  # run.sh sends the in-thread reply, then marks it done + waiting
     else:
@@ -766,6 +781,7 @@ def run(email: str) -> dict:
         req = None
     who = " · ".join(x for x in [details.get("contact_name"), details.get("client")] if x)
     subject = next((l.split(":", 1)[1].strip() for l in email.splitlines() if l.lower().startswith("subject:")), None)
+    log("email", f"Email in from {who or 'a client'}" + (f": {details['ask']}" if details.get("ask") else ""))
     status(title=f"{who}: {details['ask']}" if who and details.get("ask") else who or None, step="email", state="done",
            clientName=details.get("contact_name") or None, company=details.get("client") or None,
            subject=subject or (details.get("ask") or "").capitalize() or None)
@@ -783,6 +799,7 @@ def run(email: str) -> dict:
             status(status="waiting on form")
             return {"trace_id": trace_id, "reports": {}, "waiting_on": req["id"]}
         status(status="running", email={"answers": rec["answers"]})
+        log("form", "Form answers back: " + ", ".join(f"{k} {v}" for k, v in rec["answers"].items() if v not in ("", False)))
         details = merge(details, rec["answers"])
         email += ("\n\nThe client then filled in our form. These answers are confirmed and override the email:\n"
                   + "\n".join(f"- {k}: {v}" for k, v in rec["answers"].items()))
