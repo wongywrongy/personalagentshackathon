@@ -17,6 +17,25 @@ if [ "${1:-}" = "--local" ]; then
   DISABLE_TELEMETRY=true IN_SMOLVM=0 exec .venv/bin/python agent/hello_agent.py
 fi
 
+if [ "${1:-}" = "--cloud" ]; then
+  : "${SMOL_CLOUD_TOKEN:?SMOL_CLOUD_TOKEN is empty in .env}"
+  API=https://api.smolmachines.com; H="Authorization: Bearer $SMOL_CLOUD_TOKEN"
+  BODY=$(jq -n --arg n "$NOTTE_API_KEY" --arg t "$TRACEROOT_API_KEY" --arg o "$OPENAI_API_KEY" --arg m "${OPENAI_MODEL:-gpt-6-luna}" \
+    '{source:{type:"image",reference:"library/python:3.12-slim"},start:true,ttlSeconds:900,
+      env:{NOTTE_API_KEY:$n,TRACEROOT_API_KEY:$t,OPENAI_API_KEY:$o,OPENAI_MODEL:$m,DISABLE_TELEMETRY:"true",IN_SMOLVM:"1",PIP_ROOT_USER_ACTION:"ignore"}}')
+  ID=$(curl -sS -X POST $API/v1/machines -H "$H" -H 'content-type: application/json' -d "$BODY" | jq -r .id)
+  [ "$ID" != null ] || { echo "create failed"; exit 1; }
+  echo "[cloud] machine $ID"
+  trap 'curl -sS -X DELETE "$API/v1/machines/$ID?includeUsage=true" -H "$H" >/dev/null; echo "[cloud] deleted $ID"' EXIT
+  for f in requirements.txt agent/hello_agent.py; do
+    curl -sS -X PUT --data-binary @"$f" "$API/v1/machines/$ID/files/workspace/$f" -H "$H"
+  done
+  curl -sS -X POST $API/v1/machines/$ID/exec -H "$H" -H 'content-type: application/json' \
+    -d '{"command":["sh","-c","cd /workspace && pip install -q --disable-pip-version-check -r requirements.txt && python agent/hello_agent.py 2>&1"]}' \
+    | jq -r '.stdout, .stderr, "exit=\(.exitCode)"'
+  exit
+fi
+
 command -v smolvm >/dev/null || { echo "smolvm not installed: brew install smol-machines/tap/smolvm"; exit 1; }
 
 # The VM can reach only PyPI (to install deps), Notte, OpenAI and traceroot. Nothing else.
