@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { MatchaCup } from "@/components/matcha-cup";
 import { RUN_STEPS, type Run, type StepState } from "@/lib/types";
 
 type Activity = { at: string; source: string; text: string; href?: string };
@@ -151,22 +152,7 @@ export function RunView({ dev }: { dev: boolean }) {
               );
             })}
 
-            <svg width="190" height="250" viewBox="0 0 180 250" role="img" aria-label={`Progress cup, ${doneCount} of 8 steps done`} className="rv-cup">
-              <defs>
-                <clipPath id="rv-cupin"><path d="M22 22 H158 L141 222 C140 230 134 236 126 236 H54 C46 236 40 230 39 222 Z" /></clipPath>
-              </defs>
-              <g clipPath="url(#rv-cupin)">
-                <g className="rv-liq" style={{ transform: `translateY(${200 - (doneCount / 8) * 172}px)` }}>
-                  <g className="rv-wave">
-                    <path d="M0 40 C20 30 40 30 60 40 C80 50 100 50 120 40 C140 30 160 30 180 40 C200 50 220 50 240 40 C260 30 280 30 300 40 C320 50 340 50 360 40 V320 H0 Z" fill="#4E7A2E" />
-                  </g>
-                </g>
-              </g>
-              <path d="M22 22 H158 L141 222 C140 230 134 236 126 236 H54 C46 236 40 230 39 222 Z" fill="none" stroke="#111110" strokeWidth="2.5" strokeLinejoin="round" />
-              <path d="M14 22 H166" stroke="#111110" strokeWidth="2.5" strokeLinecap="round" />
-              <path d="M116 22 L134 -28" stroke="#111110" strokeWidth="2.5" strokeLinecap="round" />
-              <path d="M146 2 C160 -16 178 -16 182 -10 C180 6 162 12 146 2 Z M146 2 L166 -7" fill="none" stroke="#4E7A2E" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-            </svg>
+            <MatchaCup progress={doneCount / 8} className="rv-cup" />
           </div>
         </div>
 
@@ -280,9 +266,7 @@ const CSS = `
 .rv-word{position:relative;height:16px;margin-top:6px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
 .rv-word span{position:absolute;inset:0;transition:opacity .4s ${EASE}}
 .w-waiting{color:#B9B7AE}.w-running{color:var(--matcha)}.w-done{color:var(--ink)}.w-failed{color:var(--red)}
-.rv-cup{position:absolute;left:1170px;top:40px;overflow:visible}
-.rv-liq{transition:transform .5s ${EASE}}
-.rv-wave{animation:rv-wave 2.4s linear infinite}
+.rv-cup{position:absolute!important;left:1138px;top:38px}
 .rv-cards{display:flex;gap:24px;margin-top:40px;align-items:stretch;flex-wrap:wrap}
 .rv-card{background:rgba(255,255,255,.7);border:1px solid var(--hair);border-radius:14px;padding:18px 20px;min-height:288px;position:relative;z-index:1}
 .rv-card h2{margin:0 0 10px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
@@ -318,7 +302,6 @@ const CSS = `
 .rv-row span:last-child{text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @keyframes rv-pulse{50%{opacity:.25}}
 @keyframes rv-ripple{0%{opacity:.5;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
-@keyframes rv-wave{from{transform:translateX(0)}to{transform:translateX(-120px)}}
 @keyframes rv-slide{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:none}}
 @keyframes rv-shake{0%{opacity:0;transform:none;box-shadow:0 0 0 0 rgba(180,35,24,0)}15%{opacity:1;transform:translateX(-7px)}30%{transform:translateX(7px);box-shadow:0 0 0 6px rgba(180,35,24,.16)}45%{transform:translateX(-4px)}60%{transform:translateX(2px)}100%{opacity:1;transform:none;box-shadow:0 0 0 0 rgba(180,35,24,0)}}
 @keyframes rv-pop{0%{opacity:0;transform:scale(.96)}60%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:none}}
