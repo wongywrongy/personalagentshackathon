@@ -3,17 +3,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HandRule, WobFilter } from "@/components/hand";
 import { MatchaCup } from "@/components/matcha-cup";
+import { LANE_OF, StationModal, threadMessages, type Detail } from "@/components/station-modal";
 import { RUN_STEPS, type Run, type RunSummary, type StepState } from "@/lib/types";
 
-type Activity = { at: string; source: string; text: string; href?: string };
 
-// Board geometry (Threads board): 8 stations on an S-curve that ends at the cup.
-const PATH =
-  "M -40 96 L 30 96 C 75.7 96 75.7 196 121.4 196 C 167.1 196 167.1 96 212.9 96 C 258.6 96 258.6 196 304.3 196 C 350 196 350 96 395.7 96 C 441.4 96 441.4 196 487.1 196 C 532.9 196 532.9 96 578.6 96 C 624.3 96 624.3 196 670 196 C 730 196 740 136 792 136";
+// Board geometry: 8 stations on an S-curve that ends at the cup (taller than the Threads board: no bubbles above it now).
 const XS = [30, 121.4, 212.9, 304.3, 395.7, 487.1, 578.6, 670];
-const Y = (i: number) => (i % 2 ? 196 : 96);
-const BOARD_W = 940;
-const BOARD_H = 300;
+const Y = (i: number) => (i % 2 ? 276 : 124);
+const CUP_Y = 200;
+const PATH = (() => {
+  let d = `M -40 ${Y(0)} L ${XS[0]} ${Y(0)}`;
+  for (let i = 0; i < 7; i++) {
+    const m = (XS[i] + XS[i + 1]) / 2;
+    d += ` C ${m} ${Y(i)} ${m} ${Y(i + 1)} ${XS[i + 1]} ${Y(i + 1)}`;
+  }
+  return d + ` C 730 ${Y(7)} 740 ${CUP_Y} 792 ${CUP_Y}`;
+})();
+const BOARD_W = 960;
+const BOARD_H = 410;
 const DASH = "––";
 
 const ICONS: React.ReactNode[] = [
@@ -61,7 +68,7 @@ export function Home({ initialThread, sandbox }: { initialThread?: string; sandb
   const list = useJson<RunSummary[]>("/api/runs", 2000) ?? [];
   const [picked, setPicked] = useState<string | undefined>(initialThread);
   const selected = picked ?? (list.find((r) => r.status === "running") ?? list[0])?.threadId;
-  const pane = useJson<{ run: Run | null; activity: Activity[] }>(selected ? `/api/run/${encodeURIComponent(selected)}` : null, 1000);
+  const pane = useJson<Detail>(selected ? `/api/run/${encodeURIComponent(selected)}` : null, 1000);
   const run = pane?.run && pane.run.threadId === selected ? pane.run : null;
 
   const pick = (id: string) => {
@@ -130,7 +137,7 @@ export function Home({ initialThread, sandbox }: { initialThread?: string; sandb
         </aside>
 
         <main className="hm-pane">
-          {run ? <Pane key={run.threadId} run={run} activity={pane?.activity ?? []} /> : <EmptyPane />}
+          {run && pane ? <Pane key={run.threadId} run={run} detail={pane} /> : <EmptyPane />}
         </main>
       </div>
     </div>
@@ -147,130 +154,77 @@ function EmptyPane() {
   );
 }
 
-function Pane({ run, activity }: { run: Run; activity: Activity[] }) {
+function Pane({ run, detail }: { run: Run; detail: Detail }) {
   const states = run.steps.map((s) => s.state);
   const done = states.filter((s) => s === "done").length;
-  const current = Math.min(8, states.findIndex((s) => s !== "done") + 1 || 8);
-  const lanes = ["booking", "supplies", "staffing"];
-  const replays = [...lanes.map((l) => ({ lane: l, url: run.replays.find((r) => r.lane === l)?.url })), ...run.replays.filter((r) => !lanes.includes(r.lane))];
-  const theirs = (run.email.theirs ?? "").replace(/^(from|to|subject|date):.*$/gim, "").replace(/\s*\n\s*/g, " ").trim();
-  const formSentDone = run.steps.find((s) => s.key === "form_sent")?.state === "done";
-  const answers = Object.entries(run.email.answers ?? {}).filter(([, v]) => v !== "" && v !== false);
+  const [modal, setModal] = useState<{ step: number; origin: { x: number; y: number }; focus?: string } | null>(null);
+  const open = (step: number, el: Element, focus?: string) => {
+    const r = el.getBoundingClientRect();
+    setModal({ step, focus, origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 } });
+  };
+  const msgs = threadMessages(run, detail.invoice);
+  const last = msgs[msgs.length - 1];
+  const refused = run.guard.filter((g) => g.verdict === "refused").length;
+  const showChip = run.guard.length > 0 || run.spent > 0 || !!run.invoice;
+  const activity = detail.activity ?? [];
 
   return (
     <div className="hm-fade">
       <div className="hm-title">
         <h1 className="hm-h1" id="run-title">{who(run)}</h1>
         <span className={`hm-step s-${run.status.replace(/ /g, "-")}`} id="run-status">
-          {run.status === "done" ? "done · 8 of 8" : `${statusWord(run)} · step ${current} of 8`}
+          {statusWord(run)} · step {done} of 8
         </span>
       </div>
-      <div className="hm-subject">{run.subject ?? DASH}</div>
+      <div className="hm-subject">
+        {run.subject ?? DASH}
+        {run.traceUrl ? <> · <a href={run.traceUrl} target="_blank" rel="noreferrer" id="run-trace">traceroot ↗</a></> : null}
+        <span className="hm-hint"> · click a station for details</span>
+      </div>
       <HandRule width={968} seed={2.7} />
 
-      <div className="hm-bubbles">
-        <div className="hm-bub">
-          <div className="hm-bub-l">their email</div>
-          <div className="hm-bub-b hm-clamp" id="thread-theirs">{theirs ? `“${theirs}”` : DASH}</div>
-        </div>
-        <div className="hm-bub">
-          <div className="hm-bub-l">our reply</div>
-          <div className="hm-bub-b" id="thread-reply">
-            {run.email.ourReply ? (
-              <>
-                {run.email.ourReply.replace(/https?:\/\/\S+/g, "").replace(/\s*matchanott[eé],? for steep studio\s*$/i, "").trim()}{" "}
-                {run.email.formUrl ? <a href={run.email.formUrl} target="_blank" rel="noreferrer">steep studio form ↗</a> : null}
-              </>
-            ) : run.email.formUrl ? (
-              <>Form ready, reply not sent from an inbox: <a href={run.email.formUrl} target="_blank" rel="noreferrer">steep studio form ↗</a></>
-            ) : formSentDone ? (
-              "No form needed: the email had everything."
-            ) : (
-              DASH
-            )}
-          </div>
-        </div>
-        <div className="hm-bub">
-          <div className="hm-bub-l">form answers</div>
-          <div className="hm-bub-b" id="thread-answers">
-            {answers.length
-              ? answers.map(([k, v], i) => (
-                  <span key={k}>
-                    {i ? " · " : ""}<span className="hm-muted">{k.replace(/^addon-/, "")}</span> {v === true ? "yes" : String(v)}
-                  </span>
-                ))
-              : DASH}
-          </div>
-        </div>
-      </div>
+      <button className="hm-strip" id="email-strip" onClick={(e) => open(0, e.currentTarget, "latest")} disabled={!msgs.length}>
+        <span className="hm-avs">
+          <span className="hm-av">{(run.clientName?.[0] ?? "C").toUpperCase()}</span>
+          {msgs.some((m) => m.who === "studio") ? <span className="hm-av studio">S</span> : null}
+        </span>
+        <span className="hm-strip-l">email thread</span>
+        <span className="hm-muted">{msgs.length} message{msgs.length === 1 ? "" : "s"}</span>
+        <span className="hm-strip-t">{last ? `${last.label.split(" · ")[0]}: ${last.text.replace(/\s+/g, " ")}` : DASH}</span>
+        <span className="hm-strip-go">open ↗</span>
+      </button>
 
-      <Board threadId={run.threadId} states={states} done={done} />
+      <Board threadId={run.threadId} states={states} done={done} onOpen={open} replays={run.replays}
+        chip={showChip ? (
+          <button className="hm-chip" id="money-chip" onClick={(e) => open(5, e.currentTarget)}>
+            supplies {money(run.spent)}/${run.cap} · <span className={refused ? "red" : ""}>{refused} refused</span> · invoice {run.invoice?.status ?? DASH}
+          </button>
+        ) : null} />
 
-      <div className="hm-sections">
-        <section className="hm-sec" style={{ flex: 1.4 }}>
-          <h2 className="hm-h3">activity</h2>
-          <HandRule width={420} seed={3.4} />
-          <ul className="hm-act" id="run-activity">
-            {activity.map((a) => (
-              <li key={a.at + a.text} className="hm-in">
-                <span className="hm-act-src">{lower(a.source)}</span>
-                <span className="hm-act-t">{a.text}</span>
-              </li>
-            ))}
-            {!activity.length ? <li className="hm-muted">{DASH}</li> : null}
-          </ul>
-        </section>
-
-        <section className="hm-sec" style={{ flex: 1.15 }}>
-          <h2 className="hm-h3">spend</h2>
-          <HandRule width={360} seed={4.2} />
-          <div className="hm-amt">
-            <span className="hm-mono" id="run-spent">{run.status === "queued" ? "$––.––" : money(run.spent)}</span>
-            <span className="hm-muted">of {money(run.cap)} cap</span>
-          </div>
-          <div className="hm-meter"><span style={{ width: `${Math.min(100, (run.spent / (run.cap || 50)) * 100)}%` }} /></div>
-          <div className="hm-pills" id="run-guard">
-            {run.guard.map((g, i) => (
-              <div key={i} className={`hm-pill ${g.verdict}`}>
-                <div className="hm-pill-top">
-                  <span className="hm-pill-name">{g.label || DASH}</span>
-                  <span className="hm-mono">{money(g.amount)}</span>
-                  <b>{g.verdict === "refused" ? "refused" : "paid"}</b>
-                </div>
-                <div className="hm-pill-why">{g.reason}</div>
-              </div>
-            ))}
-            {!run.guard.length ? <div className="hm-muted">{DASH}</div> : null}
-          </div>
-        </section>
-
-        <section className="hm-sec" style={{ flex: .8 }}>
-          <h2 className="hm-h3">replays</h2>
-          <HandRule width={260} seed={5.6} />
-          <Row k="traceroot" v={run.traceUrl ? <a href={run.traceUrl} target="_blank" rel="noreferrer" id="run-trace">open ↗</a> : DASH} />
-          {replays.map((r) => (
-            <Row key={r.lane} k={`notte · ${r.lane}`} v={r.url ? <a href={r.url} target="_blank" rel="noreferrer">open ↗</a> : DASH} />
+      <section className="hm-sec">
+        <h2 className="hm-h3">activity</h2>
+        <HandRule width={968} seed={3.4} />
+        <ul className="hm-act" id="run-activity">
+          {activity.map((a) => (
+            <li key={a.at + a.text} className="hm-in">
+              <span className="hm-act-src">{lower(a.source)}</span>
+              <span className="hm-act-t">{a.text}</span>
+            </li>
           ))}
-          <Row k="smol" v={run.smol?.network ?? DASH} />
-          <Row k="keys" v={run.smol?.keys ?? DASH} />
-          <Row k="model" v={run.model ?? DASH} />
-        </section>
-      </div>
-    </div>
-  );
-}
+          {!activity.length ? <li className="hm-muted">{DASH}</li> : null}
+        </ul>
+      </section>
 
-function Row({ k, v }: { k: string; v: React.ReactNode }) {
-  return (
-    <div className="hm-kv">
-      <span className="hm-muted">{k}</span>
-      <span>{v}</span>
+      {modal ? <StationModal step={modal.step} focus={modal.focus} origin={modal.origin} detail={detail} onClose={() => setModal(null)} /> : null}
     </div>
   );
 }
 
 /** The 8-station path and the cup. On a thread switch the line redraws quickly to that run's step. */
-function Board({ threadId, states, done }: { threadId: string; states: StepState[]; done: number }) {
+function Board({ threadId, states, done, onOpen, chip, replays }: {
+  threadId: string; states: StepState[]; done: number; onOpen: (step: number, el: Element) => void; chip: React.ReactNode;
+  replays: Run["replays"];
+}) {
   const pathRef = useRef<SVGPathElement>(null);
   const fitRef = useRef<HTMLDivElement>(null);
   const [geo, setGeo] = useState<{ len: number; at: number[] } | null>(null);
@@ -297,7 +251,7 @@ function Board({ threadId, states, done }: { threadId: string; states: StepState
   useEffect(() => {
     const el = fitRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.min(1, el.clientWidth / BOARD_W, Math.max(0.6, (window.innerHeight - 630) / BOARD_H)));
+    const fit = () => setScale(Math.min(1.05, el.clientWidth / BOARD_W, Math.max(0.6, (window.innerHeight - 500) / BOARD_H)));
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     window.addEventListener("resize", fit);
@@ -321,7 +275,7 @@ function Board({ threadId, states, done }: { threadId: string; states: StepState
 
   const reached = states.reduce((m, s, i) => (s !== "waiting" ? i : m), -1);
   const allDone = states.every((s) => s === "done");
-  const len = geo?.len ?? 1200;
+  const len = geo?.len ?? 1400;
   const drawn = allDone ? len : reached < 0 || !geo ? 0 : geo.at[reached];
   const shown = phase === "reset" ? 0 : drawn;
   const tr = phase === "reset" ? "none" : phase === "fast" ? ".6s linear" : "1.2s linear";
@@ -329,7 +283,7 @@ function Board({ threadId, states, done }: { threadId: string; states: StepState
   return (
     <div className="hm-fit" ref={fitRef} style={{ height: BOARD_H * scale }}>
       <div className="hm-board" style={{ transform: `scale(${scale})` }}>
-        <svg width="800" height="300" viewBox="0 0 800 300" aria-hidden="true" className="hm-svg">
+        <svg width="800" height={BOARD_H} viewBox={`0 0 800 ${BOARD_H}`} aria-hidden="true" className="hm-svg">
           <path d={PATH} className="hm-dots-path" ref={pathRef} />
           <path d={PATH} className="hm-ink" style={{ strokeDasharray: len, strokeDashoffset: len - shown, transition: `stroke-dashoffset ${tr}` }} />
         </svg>
@@ -342,11 +296,16 @@ function Board({ threadId, states, done }: { threadId: string; states: StepState
           const x = XS[i], y = Y(i);
           return (
             <div key={s.key}>
-              <span className={`hm-ring ${st}`} style={{ left: x - 31, top: y - 31 }} />
-              <span className={`hm-stn ${st}`} id={`step-${s.key}`} data-state={st} style={{ left: x - 26, top: y - 26 }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">{ICONS[i]}</svg>
-              </span>
-              <div className={`hm-lb ${st}`} style={{ left: x - 70, top: i % 2 ? y + 32 : y - 100 }}>
+              <span className={`hm-ring ${st}`} style={{ left: x - 34, top: y - 34 }} />
+              <button className={`hm-stn ${st}`} id={`step-${s.key}`} data-state={st} style={{ left: x - 28, top: y - 28 }}
+                onClick={(e) => onOpen(i, e.currentTarget)} aria-label={`${lower(s.label)}: ${st}. Open details`}>
+                <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">{ICONS[i]}</svg>
+              </button>
+              {LANE_OF[i] && replays.find((r) => r.lane === LANE_OF[i]) ? (
+                <a className="hm-badge" href={replays.find((r) => r.lane === LANE_OF[i])!.url} target="_blank" rel="noreferrer"
+                  style={{ left: x + 14, top: y - 34 }} title={`watch the ${LANE_OF[i]} replay`} id={`badge-${s.key}`}>▶</a>
+              ) : null}
+              <div className={`hm-lb ${st}`} style={{ left: x - 70, top: i % 2 ? y + 36 : y - 106 }}>
                 <div className="hm-lb-name">{lower(s.label)}</div>
                 <div className="hm-lb-via">{s.via}</div>
                 <div className="hm-word">
@@ -358,7 +317,8 @@ function Board({ threadId, states, done }: { threadId: string; states: StepState
             </div>
           );
         })}
-        <MatchaCup progress={done / 8} height={190} className="hm-cup" />
+        {chip ? <div className="hm-chip-wrap" style={{ left: XS[5] - 150, top: Y(5) + 104 }}>{chip}</div> : null}
+        <MatchaCup progress={done / 8} height={236} className="hm-cup" />
       </div>
     </div>
   );
@@ -411,6 +371,8 @@ const CSS = `
 .hm-step{font-family:var(--hand);font-size:20px;color:var(--grey);white-space:nowrap}
 .hm-step.s-running{color:var(--matcha)}.hm-step.s-stopped{color:var(--red)}.hm-step.s-done{color:var(--ink)}
 .hm-subject{font-size:13px;color:var(--grey);margin:2px 0 6px}
+.hm-subject a{color:var(--grey)}
+.hm-hint{color:#B5B5B5}
 .hm-bubbles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:14px}
 .hm-bub-l{font-family:var(--hand);font-size:18px;color:var(--grey)}
 .hm-bub-b{margin-top:4px;padding:10px 14px;border:1.6px solid var(--ink);border-radius:14px;font-size:13px;line-height:19px;min-height:70px;max-height:84px;overflow:hidden}
@@ -421,13 +383,15 @@ const CSS = `
 .hm-dots-path{stroke:#D4D4D4;stroke-width:2;stroke-dasharray:2 7}
 .hm-ink{stroke:var(--ink);stroke-width:2.2}
 .hm-trav{position:absolute;left:0;top:0;width:16px;height:16px;border-radius:50%;background:var(--matcha);border:3px solid #fff;box-shadow:0 0 0 1.5px var(--matcha);offset-rotate:0deg;z-index:2}
-.hm-divider{position:absolute;left:259px;top:-6px;height:300px;border-left:1px dashed var(--grey);opacity:.4}
-.hm-stn{position:absolute;width:52px;height:52px;border-radius:50%;border:1.8px solid var(--ink);background:#fff;color:#B5B5B5;display:flex;align-items:center;justify-content:center;z-index:1;filter:url(#wob);transition:background .45s ${EASE},color .45s ${EASE},transform .45s ${EASE}}
+.hm-divider{position:absolute;left:259px;top:0;height:330px;border-left:1px dashed var(--grey);opacity:.4}
+.hm-stn{position:absolute;padding:0;cursor:pointer;width:56px;height:56px;border-radius:50%;border:1.8px solid var(--ink);background:#fff;color:#B5B5B5;display:flex;align-items:center;justify-content:center;z-index:1;filter:url(#wob);transition:background .45s ${EASE},color .45s ${EASE},transform .45s ${EASE}}
 .hm-stn svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.hm-stn:hover{transform:scale(1.06)}
+.hm-stn:focus-visible{outline:2px solid var(--matcha);outline-offset:3px}
 .hm-stn.running{color:var(--ink);transform:scale(1.1)}
 .hm-stn.done{background:var(--soft);color:var(--ink)}
 .hm-stn.failed{border-color:var(--red);color:var(--red)}
-.hm-ring{position:absolute;width:62px;height:62px;border-radius:50%;border:1.5px solid var(--matcha);opacity:0}
+.hm-ring{position:absolute;width:68px;height:68px;border-radius:50%;border:1.5px solid var(--matcha);opacity:0}
 .hm-ring.running{animation:hm-ripple 1.6s ${EASE} infinite}
 .hm-lb{position:absolute;width:140px;text-align:center}
 .hm-lb-name{font-family:var(--hand);font-size:24px;line-height:24px;letter-spacing:.04em;color:#B5B5B5;transition:color .4s}
@@ -436,14 +400,29 @@ const CSS = `
 .hm-word{position:relative;height:18px;margin-top:2px;font-family:var(--hand);font-size:16px}
 .hm-word span{position:absolute;inset:0;transition:opacity .4s ${EASE}}
 .w-waiting{color:#B5B5B5}.w-running{color:var(--matcha)}.w-done{color:var(--ink)}.w-failed{color:var(--red)}
-.hm-cup{position:absolute!important;left:780px;top:42px}
+.hm-cup{position:absolute!important;left:777px;top:82px}
+.hm-badge{position:absolute;z-index:3;width:22px;height:22px;border-radius:50%;background:#fff;border:1.5px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:9px;text-decoration:none;color:var(--ink);padding-left:2px;transition:transform .2s,background .2s}
+.hm-badge:hover{transform:scale(1.15);background:var(--soft)}
+.hm-strip{display:flex;align-items:center;gap:12px;width:100%;margin:12px 0 2px;padding:8px 14px;border:1.6px solid var(--ink);border-radius:14px;background:#fff;cursor:pointer;font:inherit;letter-spacing:inherit;color:inherit;text-align:left;transition:background .2s}
+.hm-strip:hover{background:#F6F9EE}
+.hm-strip:disabled{cursor:default;border-color:var(--hair)}
+.hm-avs{display:flex}
+.hm-av{width:26px;height:26px;border-radius:50%;border:1.4px solid var(--ink);background:#fff;display:inline-flex;align-items:center;justify-content:center;font-family:var(--hand);font-size:16px}
+.hm-av.studio{background:var(--soft);margin-left:-7px}
+.hm-strip-l{font-family:var(--hand);font-size:19px;letter-spacing:.04em;white-space:nowrap}
+.hm-strip-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.hm-strip-go{font-family:var(--hand);font-size:17px;color:var(--grey);white-space:nowrap}
+.hm-chip-wrap{position:absolute;width:300px;display:flex;justify-content:center}
+.hm-chip{font-family:var(--hand);font-size:17px;letter-spacing:.03em;color:var(--ink);background:#fff;border:1.6px solid var(--ink);border-radius:12px;padding:3px 12px;white-space:nowrap;cursor:pointer;transition:background .2s}
+.hm-chip:hover{background:#F6F9EE}
+.hm-chip .red{color:var(--red)}
 .hm-sections{display:flex;gap:36px;margin-top:10px;align-items:flex-start}
-.hm-sec{min-width:0;overflow:hidden}
+.hm-sec{min-width:0;margin-top:6px}
 .hm-h3{margin:0 0 4px;font-family:var(--hand);font-weight:400;font-size:26px;letter-spacing:.04em}
-.hm-act{list-style:none;margin:6px 0 0;padding:0}
+.hm-act{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:36px}
 .hm-act li{display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--hair);font-size:13px}
 .hm-act-src{width:96px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--grey)}
-.hm-act-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-act-t{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:18px}
 .hm-in{animation:hm-slide .45s ${EASE} both}
 .hm-amt{display:flex;align-items:baseline;gap:8px;margin-top:2px}
 .hm-amt .hm-mono{font-size:26px}

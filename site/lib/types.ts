@@ -142,6 +142,22 @@ export type SandboxState = {
   primitive: { catalog: CatalogItem[]; cart: CartLine[]; orders: Order[]; invoices: Invoice[]; savedCard: { brand: string; last4: string; exp: string; name: string } };
   smol: { team: Barista[]; shifts: Shift[]; channels: Channel[]; messages: ChatMessage[]; pending: PendingReply[] };
   requests: RequestRecord[];
+  clientInvoices: ClientInvoice[];
+};
+
+/** The bill Steep Studio sends the client after the job is staffed. Paid on /pay/<id> (simulated). */
+export type ClientInvoice = {
+  id: string;
+  threadId?: string;
+  clientName: string;
+  company?: string;
+  contactEmail: string;
+  bookingId?: string;
+  lines: { label: string; qty: number; unit: number; amount: number }[];
+  total: number;
+  status: "sent" | "paid";
+  sentAt: string;
+  paidAt?: string;
 };
 
 /** A short form the agent sends a client, holding only the facts their email left out. */
@@ -163,7 +179,7 @@ export type RequestRecord = {
 };
 
 /** The live agent run shown on the run view at /. */
-export type StepKey = "email" | "form_sent" | "form_submitted" | "booking" | "itinerary" | "supplies" | "staffing" | "done";
+export type StepKey = "email" | "form_sent" | "form_submitted" | "booking" | "itinerary" | "supplies" | "staffing" | "invoice";
 export type StepState = "waiting" | "running" | "done" | "failed";
 export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
   { key: "email", label: "Email in", via: "Primitive" },
@@ -171,12 +187,12 @@ export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
   { key: "form_submitted", label: "Form back", via: "Client" },
   { key: "booking", label: "Booking", via: "Notte · Trace HQ" },
   { key: "itinerary", label: "Itinerary", via: "OpenAI" },
-  { key: "supplies", label: "Pay supplies", via: "spend_guard" },
+  { key: "supplies", label: "Buy supplies", via: "spend_guard · ≤ $50" },
   { key: "staffing", label: "Staffing", via: "Notte · Smol Teams" },
-  { key: "done", label: "Ready", via: "traceroot" },
+  { key: "invoice", label: "Invoice", via: "client pays" },
 ];
-export type GuardVerdict = { label: string; verdict: "allowed" | "refused"; reason: string; amount: number; at: string };
-export type RunStatus = "queued" | "running" | "waiting on form" | "stopped" | "done";
+export type GuardVerdict = { label: string; verdict: "allowed" | "refused"; reason: string; amount: number; at: string; invoice?: string; receipt?: string };
+export type RunStatus = "queued" | "running" | "waiting on form" | "waiting on payment" | "stopped" | "done";
 /** One client thread: keyed by threadId (the inbound email id). */
 export type Run = {
   threadId: string;
@@ -184,6 +200,9 @@ export type Run = {
   company?: string;
   subject?: string;
   requestId?: string;
+  bookingId?: string;
+  itineraryUrl?: string;
+  invoice?: { id: string; total: number; status: "sent" | "paid"; url?: string };
   status: RunStatus;
   stoppedReason?: string;
   startedAt: string;
@@ -197,7 +216,7 @@ export type Run = {
   smol?: { machineId?: string; image?: string; network?: string; ttl?: number | string; keys?: string };
   model?: string;
   guard: GuardVerdict[];
-  email: { theirs?: string; ourReply?: string; formUrl?: string; answers?: Record<string, string | boolean> };
+  email: { theirs?: string; ourReply?: string; formUrl?: string; answers?: Record<string, string | boolean>; invoiceEmail?: string };
 };
 export type RunSummary = Pick<Run, "threadId" | "clientName" | "company" | "subject" | "status" | "stoppedReason" | "updatedAt" | "startedAt"> & {
   doneSteps: number;

@@ -41,7 +41,10 @@ async function read(): Promise<SandboxState | null> {
 
 /** Older saved states predate these fields. */
 function fill(s: SandboxState | null) {
-  if (s) s.requests ??= [];
+  if (s) {
+    s.requests ??= [];
+    s.clientInvoices ??= [];
+  }
   return s;
 }
 

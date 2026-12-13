@@ -20,7 +20,7 @@ export function foldRuns(events: Patch[]): Record<string, Run> {
       // a (re)start of the agent on this thread: fresh progress, same client and email
       Object.assign(run, { steps: fresh(id, at).steps, spent: 0, guard: [], replays: [], stoppedReason: undefined, status: "running" as RunStatus });
     }
-    for (const k of ["clientName", "company", "subject", "requestId", "title", "model", "traceUrl"] as const) if (str(e[k])) run[k] = str(e[k]);
+    for (const k of ["clientName", "company", "subject", "requestId", "bookingId", "itineraryUrl", "title", "model", "traceUrl"] as const) if (str(e[k])) run[k] = str(e[k]);
     if (typeof e.step === "string") {
       const st = run.steps.find((s) => s.key === (e.step as StepKey));
       if (st) {
@@ -28,7 +28,7 @@ export function foldRuns(events: Patch[]): Record<string, Run> {
         st.at = at;
         // work on a step means the agent is running again (but not while it waits on the client)
         if (st.state === "running" && !["form_sent", "form_submitted"].includes(st.key) && run.status !== "done" && run.status !== "stopped") run.status = "running";
-        if (st.key === "done" && st.state === "done" && run.status !== "stopped") run.status = "done";
+        if (st.key === "invoice" && st.state === "done" && run.status !== "stopped") run.status = "done";
       }
     }
     if (typeof e.status === "string") {
@@ -39,10 +39,14 @@ export function foldRuns(events: Patch[]): Record<string, Run> {
     if (typeof e.cap === "number") run.cap = e.cap;
     const rp = e.replay as { lane?: string; url?: string } | undefined;
     if (rp?.lane && rp.url) run.replays = [...run.replays.filter((r) => r.lane !== rp.lane), { lane: rp.lane, url: rp.url }];
+    if (e.invoice && typeof e.invoice === "object") run.invoice = { ...run.invoice, ...(e.invoice as Run["invoice"]) } as Run["invoice"];
+    const pr = e.receipt as { invoice?: string; receipt?: string } | undefined;
+    if (pr?.invoice) for (const g of run.guard) if (g.invoice === pr.invoice && g.verdict === "allowed") g.receipt = pr.receipt;
     if (e.smol && typeof e.smol === "object") run.smol = { ...run.smol, ...(e.smol as Run["smol"]) };
     if (e.email && typeof e.email === "object") run.email = { ...run.email, ...(e.email as Run["email"]) };
     const g = e.guard as Partial<GuardVerdict> | undefined;
-    if (g?.verdict) run.guard.push({ label: String(g.label ?? ""), verdict: g.verdict, reason: String(g.reason ?? ""), amount: Number(g.amount ?? 0), at });
+    if (g?.verdict)
+      run.guard.push({ label: String(g.label ?? ""), verdict: g.verdict, reason: String(g.reason ?? ""), amount: Number(g.amount ?? 0), at, invoice: str(g.invoice) });
   }
   return runs;
 }

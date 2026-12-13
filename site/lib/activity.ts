@@ -26,5 +26,9 @@ export function activityFeed(s: SandboxState, limit = 60): ActivityEvent[] {
     ev.push({ at: r.createdAt, source: "Trace HQ", kind: "email", text: `Form ${r.id} sent to ${who}`, href: `/request/${r.id}` });
     if (r.submittedAt) ev.push({ at: r.submittedAt, source: "Trace HQ", kind: "email", text: `${who} submitted ${r.id}`, href: `/request/${r.id}` });
   }
+  for (const i of s.clientInvoices ?? []) {
+    ev.push({ at: i.sentAt, source: "Trace HQ", kind: "email", text: `Invoice ${i.id} sent to ${i.clientName || i.contactEmail}: ${money(i.total)}`, href: `/pay/${i.id}` });
+    if (i.paidAt) ev.push({ at: i.paidAt, source: "Trace HQ", kind: "payment", text: `Client paid invoice ${money(i.total)}`, href: `/pay/${i.id}` });
+  }
   return ev.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }

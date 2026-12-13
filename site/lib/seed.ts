@@ -182,5 +182,6 @@ export function seedState(scenario: ScenarioName): SandboxState {
       pending: [],
     },
     requests: [],
+    clientInvoices: [],
   };
 }

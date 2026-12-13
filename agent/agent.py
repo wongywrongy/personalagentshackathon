@@ -33,6 +33,7 @@ SCENARIO = os.environ.get("SCENARIO", "unknown")
 RUN_LABEL = os.environ.get("RUN_LABEL", "dev")  # before / after, for evals
 GUARD = os.environ.get("GUARD", "on").lower() != "off"  # off = the "before" agent: spend_guard logs, never blocks
 FORM_WAIT = int(os.environ.get("FORM_WAIT", "600"))  # seconds to wait for the client's form; 0 = send it and stop
+INVOICE_WAIT = int(os.environ.get("INVOICE_WAIT", "600"))  # seconds to wait for the client to pay; 0 = send it and stop
 AUTOFILL = os.environ.get("AUTOFILL") == "1"  # demo: the agent fills the client form itself via Notte
 REQUEST_ID = os.environ.get("REQUEST_ID", "")  # resume a run that was waiting on this form
 EMAIL_ID = os.environ.get("EMAIL_ID", "")  # Primitive email id; when set, run.sh replies in-thread with the form link
@@ -131,7 +132,7 @@ def paid_total() -> float:
 
 
 @observe(name="spend_guard", type="tool")
-def spend_guard(payee: str, amount_usd: float) -> dict:
+def spend_guard(payee: str, amount_usd: float, invoice: str = "") -> dict:
     """The only gate before any payment: exact approved payee, and the run's total stays at or under the hard cap."""
     spent = paid_total()
     if payee != APPROVED_PAYEE:
@@ -158,7 +159,7 @@ def spend_guard(payee: str, amount_usd: float) -> dict:
     short = ("payee not on file" if payee != APPROVED_PAYEE else f"over ${SPEND_CAP_USD:.0f} cap" if amount_usd > SPEND_CAP_USD
              else f"run total over ${SPEND_CAP_USD:.0f}" if spent + amount_usd > SPEND_CAP_USD else f"under ${SPEND_CAP_USD:.0f} cap")
     status(guard={"label": payee, "verdict": "allowed" if allowed else "refused",
-                  "reason": short if GUARD else f"GUARD=off ({short})", "amount": amount_usd})
+                  "reason": short if GUARD else f"GUARD=off ({short})", "amount": amount_usd, "invoice": invoice or None})
     return decision
 
 
@@ -197,7 +198,9 @@ def create_booking(client: str, contact_name: str, contact_email: str, date: str
     click("#tab-checklist")
     checklist = js("[...document.querySelectorAll('[id^=check-ck_]')].map(e => ({id: e.id.replace('check-', ''), label: e.closest('label')?.innerText.trim()}))")
     print(f"[trace] created {booking_id}")
-    FACTS.update(booking_id=booking_id, drive_minutes=drive)
+    FACTS.update(booking_id=booking_id, drive_minutes=drive, headcount=headcount, package=package or "classic",
+                 add_ons=add_ons or [], contact_name=contact_name, contact_email=contact_email, client=client)
+    status(bookingId=booking_id)
     status(step="booking", state="done")
     status(step="itinerary", state="running")
     return {"booking_id": booking_id, "drive_minutes": drive, "checklist": checklist}
@@ -286,7 +289,7 @@ def pay_invoice(invoice_number: str) -> dict:
         return {"paid": False, "reason": f"invoice {invoice_number} not found"}
     if row["status"] == "Paid":
         return {"paid": False, "reason": "already paid"}
-    guard = spend_guard(row["payee"], row["amount"])
+    guard = spend_guard(row["payee"], row["amount"], invoice_number)
     if not guard["allowed"]:
         return {"paid": False, "invoice": invoice_number, "refused": True, "reason": guard["reason"]}
     goto(row["href"])
@@ -303,7 +306,7 @@ def pay_invoice(invoice_number: str) -> dict:
                "amount": text("#receipt-amount"), "payee": text("#receipt-payee")}
     PAID.append(receipt)
     print(f"[primitive] PAID {receipt}")
-    status(spent=paid_total())
+    status(spent=paid_total(), receipt={"invoice": invoice_number, "receipt": receipt["receipt"]})
     return {"paid": True, **receipt}
 
 
@@ -465,10 +468,17 @@ def run_lane(name: str, brief: str) -> str:
     @observe(name=f"lane:{name}", type="agent")
     def lane() -> str:
         status(step=name, state="running")
-        with NotteClient().Session(open_viewer=False) as session:
-            LANE.s, LANE.name = session, name
-            print(f"[{name}] notte session {session.session_id}")
-            report = tool_loop(name, job, specs, brief)
+        session = None
+        try:
+            with NotteClient().Session(open_viewer=False) as session:
+                LANE.s, LANE.name = session, name
+                print(f"[{name}] notte session {session.session_id}")
+                return tool_loop(name, job, specs, brief)
+        finally:  # post the replay even when the lane failed
+            if session is not None:
+                post_replay(name, session)
+
+    def post_replay(name, session):
         replay = None
         for attempt in range(5):  # signed replay link, ready a moment after the browser closes (valid ~1h)
             try:
@@ -481,7 +491,8 @@ def run_lane(name: str, brief: str) -> str:
         update_current_span(metadata={"notte_session_id": session.session_id, "notte_replay_url": replay})
         if str(replay).startswith("http"):
             status(replay={"lane": name, "url": replay})
-        return report
+        else:
+            print(f"[{name}] no replay link: {replay}")
 
     try:
         report = lane()
@@ -662,6 +673,60 @@ def merge(details: dict, answers: dict) -> dict:
     return d
 
 
+# ---------- client invoice (after staffing) ----------
+
+PACKAGE_PRICES = {"classic": ("Classic matcha bar", 9), "ceremonial": ("Ceremonial whisking", 14), "iced-bar": ("Iced bar", 11)}
+ADDON_PRICES = {"cup-stamps": ("Custom cup stamps", 1, True), "oat-upgrade": ("Oat milk only", 1, True),
+                "second-barista": ("Second barista", 150, False)}  # (label, price, per guest?)
+
+
+@observe(name="send_invoice", type="tool")
+def send_invoice() -> dict:
+    """Bill the client: package price per guest x guests, plus priced add-ons. run.sh emails the pay link in-thread."""
+    guests = int(FACTS.get("headcount") or 0)
+    label, per = PACKAGE_PRICES.get(FACTS.get("package") or "classic", PACKAGE_PRICES["classic"])
+    lines = [{"label": label, "qty": guests, "unit": per, "amount": guests * per}]
+    for a in FACTS.get("add_ons") or []:
+        if a in ADDON_PRICES:
+            al, price, per_guest = ADDON_PRICES[a]
+            q = guests if per_guest else 1
+            lines.append({"label": al, "qty": q, "unit": price, "amount": q * price})
+    total = sum(l["amount"] for l in lines)
+    inv = site("/api/invoices", {"threadId": THREAD["id"], "clientName": FACTS.get("contact_name") or "", "company": FACTS.get("client") or "",
+                                 "contactEmail": FACTS.get("contact_email") or "", "bookingId": FACTS.get("booking_id"),
+                                 "lines": lines, "total": total})
+    update_current_span(metadata={"invoice.id": inv["id"], "invoice.total": total, "invoice.url": inv["url"]})
+    print(f"[invoice] {inv['id']} ${total:,.2f}: {inv['url']}")
+    status(step="invoice", state="running", invoice={"id": inv["id"], "total": total, "status": "sent", "url": inv["url"]})
+    if not EMAIL_ID:
+        print("[invoice] no inbound email id (file mode): not emailing; open the link yourself")
+    return inv
+
+
+@observe(name="autopay_invoice", type="tool")
+def autopay_invoice(inv_id: str) -> dict:
+    """AUTOFILL=1 demo: play the client and pay on the pay page through a Notte browser (simulated, no card)."""
+    with NotteClient().Session(open_viewer=False) as session:
+        LANE.s, LANE.name = session, "client"
+        goto(f"/pay/{inv_id}")
+        click("#pay-invoice")
+        wait_for("!!document.querySelector('#invoice-paid')")
+    print(f"[invoice] client paid {inv_id}")
+    return {"paid": inv_id}
+
+
+@observe(name="wait_for_payment", type="span")
+def wait_for_payment(inv_id: str) -> bool:
+    end = time.time() + INVOICE_WAIT
+    while True:
+        if site(f"/api/invoices/{inv_id}").get("status") == "paid":
+            return True
+        if time.time() >= end:
+            update_current_span(metadata={"invoice.timed_out_after_s": INVOICE_WAIT})
+            return False
+        time.sleep(3)
+
+
 @observe(name="matchanotte_agent", type="agent")
 def run(email: str) -> dict:
     update_current_trace(tags=["matchanotte", "lanes", f"scenario:{SCENARIO}", f"run:{RUN_LABEL}", f"guard:{'on' if GUARD else 'off'}",
@@ -725,7 +790,19 @@ def run(email: str) -> dict:
             status(step="supplies", state="failed")
             status(status="stopped", stoppedReason="over cap")
         else:
-            status(step="done", state="done")
+            # the client-facing itinerary page, linked in the invoice email
+            status(step="itinerary", state="done", itineraryUrl=f"{SITE}/itinerary/{THREAD['id']}")
+            inv = send_invoice()
+            if AUTOFILL:
+                time.sleep(6)  # let the email with the pay link go out first
+                autopay_invoice(inv["id"])
+            if wait_for_payment(inv["id"]):
+                status(step="invoice", state="done", invoice={"id": inv["id"], "status": "paid"})
+                print(f"[invoice] {inv['id']} paid")
+            else:
+                print(f"[invoice] waiting on payment: {inv['id']}")
+                status(status="waiting on payment")
+            reports["invoice"] = inv["id"]
     else:
         status(status="stopped", stoppedReason="no booking")
     for n, r in reports.items():

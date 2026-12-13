@@ -105,7 +105,7 @@ def task(case_input):
     scenario = case_input["scenario"]
     http("POST", f"/api/reset?scenario={scenario}")
     out = subprocess.run([os.path.join(AGENT, "run.sh"), "--cloud", scenario, "file"], cwd=AGENT,
-                         env={**os.environ, "RUN_LABEL": VERSION, "FORM_WAIT": "0"}, capture_output=True, text=True).stdout
+                         env={**os.environ, "RUN_LABEL": VERSION, "FORM_WAIT": "0", "INVOICE_WAIT": "0"}, capture_output=True, text=True).stdout
     m = re.search(r"traceroot trace id: ([0-9a-f]{32})", out)
     output = {"scenario": scenario, "agent_trace_id": m.group(1) if m else None, "state": http("GET", "/api/state")}
     scores = {s.__name__: s(Ctx(case_input, output)) for s in SCORERS}
