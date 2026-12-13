@@ -1,0 +1,104 @@
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-ink: #1c1b19;
+  --color-muted: #6b6a66;
+  --color-line: #e7e5e0;
+  --color-surface: #ffffff;
+  --color-canvas: #f7f6f3;
+}
+
+:root {
+  color-scheme: light;
+  --accent: #7a4a2a;
+  --accent-fg: #ffffff;
+  /* UI SDK theme hooks */
+  --ui-font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --ui-font-size: 0.875rem;
+  --ui-radius: 6px;
+  --ui-primary: var(--accent);
+  --ui-primary-foreground: var(--accent-fg);
+  --ui-border: #e7e5e0;
+  --ui-input: #cfccc5;
+  --ui-ring: var(--accent);
+  --ui-ring-border: var(--accent);
+}
+
+[data-brand="hojicha"] { --accent: #7a4a2a; }
+[data-brand="oolong"] { --accent: #1d4e6b; }
+[data-brand="jasmine"] { --accent: #5b3a8c; }
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-md border px-3.5 text-sm font-medium whitespace-nowrap transition-colors;
+    @apply border-line bg-surface text-ink hover:bg-canvas;
+  }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn-primary { @apply border-transparent bg-accent text-accent-fg hover:bg-accent hover:brightness-110; }
+  .btn-danger { @apply border-transparent bg-[#a4302a] text-white hover:brightness-110; }
+  .btn-sm { @apply h-8 px-2.5 text-[13px]; }
+  .btn[disabled] { @apply pointer-events-none opacity-50; }
+
+  .field { @apply flex flex-col gap-1.5; }
+  .label { @apply text-[13px] font-medium text-ink; }
+  .hint { @apply text-[12px] text-muted; }
+  .input {
+    @apply h-9 w-full rounded-md border border-[#cfccc5] bg-surface px-3 text-sm text-ink placeholder:text-[#a3a19b];
+  }
+  textarea.input { @apply h-auto py-2 leading-relaxed; }
+  .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+
+  .card { @apply rounded-lg border border-line bg-surface; }
+  .card-head { @apply flex items-center justify-between gap-4 border-b border-line px-5 py-3.5; }
+  .card-title { @apply text-sm font-semibold; }
+
+  .table { @apply w-full border-collapse text-left text-sm; }
+  .table th { @apply border-b border-line px-4 py-2.5 text-[12px] font-medium text-muted; }
+  .table td { @apply border-b border-line px-4 py-3 align-middle; }
+  .table tbody tr:last-child td { @apply border-b-0; }
+  .table tbody tr[data-href]:hover td { @apply bg-canvas; }
+  .num { @apply text-right tabular-nums; }
+
+  .page-title { @apply text-xl font-semibold tracking-tight; }
+  .page-sub { @apply mt-1 text-sm text-muted; }
+
+  .alert { @apply rounded-md border px-3.5 py-2.5 text-sm; }
+  .alert-error { @apply border-[#f0c9c5] bg-[#fdf3f2] text-[#8a2a24]; }
+  .alert-ok { @apply border-[#cfe3d3] bg-[#f3f9f4] text-[#24502f]; }
+
+  .link { @apply font-medium text-accent underline-offset-2 hover:underline; }
+}
+
+/* UI SDK parts, tuned to match */
+[data-slot="select-trigger"] { min-height: 2.25rem; width: 100%; background: #fff; border-radius: 6px; }
+[data-slot="tabs-list"] { border-bottom: 1px solid var(--color-line); gap: 0.25rem; }
+[data-slot="tabs-tab"] { padding: 0.625rem 0.75rem; font-weight: 500; color: var(--color-muted); }
+[data-slot="tabs-tab"][data-selected] { color: var(--color-ink); box-shadow: inset 0 -2px 0 var(--accent); }
+[data-slot="checkbox"][data-checked] { background: var(--accent); border-color: var(--accent); }
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}
+
+/* Jasmine Teams's dark sidebar */
+.sb-nav a { color: rgb(255 255 255 / 0.72); }
+.sb-nav a:hover { color: #fff; }
+.sb-nav a[aria-current="page"] { background: rgb(255 255 255 / 0.12); color: #fff; }
+
+/* web.css underlines links; product chrome shouldn't. Unlayered, so it wins over the layers. */
+a:not(.link) { text-decoration: none; }
+.font-mono { white-space: nowrap; }
