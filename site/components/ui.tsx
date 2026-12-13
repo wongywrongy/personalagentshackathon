@@ -97,7 +97,7 @@ export function AutoRefresh({ ms = 3000 }: { ms?: number }) {
 export function RowLink({ href, children, id }: { href: string; children: React.ReactNode; id?: string }) {
   const router = useRouter();
   return (
-    <tr data-href={href} id={id} className="cursor-pointer" onClick={(e) => {
+    <tr data-href={href} id={id} className="row-link cursor-pointer" onClick={(e) => {
       if ((e.target as HTMLElement).closest("a,button,input,label")) return;
       router.push(href);
     }}>

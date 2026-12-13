@@ -20,7 +20,7 @@ export default async function Layout({ children }: LayoutProps<"/primitive">) {
           <span className="ml-auto">Order desk (415) 555-0190 · Mon to Sat, 6 am to 4 pm</span>
         </div>
       </div>
-      <header className="border-b-[3px] border-[#d9480f] bg-[#13283b]">
+      <header className="border-b-[3px] border-[#c2410c] bg-[#13283b]">
         <div className="mx-auto flex max-w-[1120px] items-center gap-8 px-6">
           <Link href="/primitive/catalog" className="flex items-center gap-2.5 text-white">
             <PrimitiveMark />

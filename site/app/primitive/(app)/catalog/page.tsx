@@ -18,10 +18,12 @@ export default async function Page({ searchParams }: PageProps<"/primitive/catal
       <div className="card">
         <table className="table" id="catalog-table">
           <thead><tr><th>Product</th><th>Pack</th><th>SKU</th><th className="num">Price</th><th className="w-56">Quantity</th></tr></thead>
-          <tbody>
-            {s.primitive.catalog.map((c) => (
+          {[...new Set(s.primitive.catalog.map((c) => c.category))].map((cat) => (
+          <tbody key={cat} aria-label={cat}>
+            <tr className="catalog-group"><th colSpan={5} scope="colgroup">{cat}</th></tr>
+            {s.primitive.catalog.filter((c) => c.category === cat).map((c) => (
               <tr key={c.sku} id={`product-${c.sku}`}>
-                <td><div className="font-medium">{c.name}</div><div className="text-[12px] text-muted">{c.category}</div></td>
+                <td className="font-medium">{c.name}</td>
                 <td className="text-muted">{c.packSize}</td>
                 <td className="font-mono text-[12px] text-muted">{c.sku}</td>
                 <td className="num font-medium">{money(c.price)}</td>
@@ -35,6 +37,7 @@ export default async function Page({ searchParams }: PageProps<"/primitive/catal
               </tr>
             ))}
           </tbody>
+          ))}
         </table>
       </div>
     </>

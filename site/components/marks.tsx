@@ -10,7 +10,7 @@ export function TraceMark() {
 }
 export function PrimitiveMark() {
   return (
-    <span aria-hidden="true" className="grid size-7 place-items-center bg-[#d9480f] text-[13px] font-bold text-white" style={{ borderRadius: 2 }}>
+    <span aria-hidden="true" className="grid size-7 place-items-center bg-[#c2410c] text-[13px] font-bold text-white" style={{ borderRadius: 2 }}>
       PW
     </span>
   );

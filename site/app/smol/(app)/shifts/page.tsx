@@ -30,15 +30,25 @@ export default async function Page({ searchParams }: PageProps<"/smol/shifts">) 
 
       <div className="card mb-8 grid grid-cols-7 divide-x divide-line" id="week-grid">
         {days.map((d) => (
-          <div key={d} className="min-h-32 p-3" data-date={d}>
-            <div className="mb-2 text-[12px] font-medium text-muted">{fmtDate(d).split(",").slice(0, 2).join(",")}</div>
-            {shifts.filter((x) => x.date === d).map((x) => (
-              <div key={x.id} className="mb-2 rounded-md border border-line p-2 text-[12px]" id={`grid-${x.id}`}>
-                <div className="font-medium">{fmtTime(x.start)} to {fmtTime(x.end)}</div>
-                <div className="text-muted">{x.role}</div>
-                <div className="mt-1">{x.assignee ? team.get(x.assignee)?.name : "Open"}</div>
-              </div>
-            ))}
+          <div key={d} className="min-h-36 p-2.5" data-date={d}>
+            <div className="mb-2.5 flex items-baseline gap-1.5 px-1">
+              <span className="text-[12px] font-medium text-muted">{fmtDate(d).split(",")[0]}</span>
+              <span className="text-[15px] font-semibold tabular">{Number(d.slice(8))}</span>
+            </div>
+            {shifts.filter((x) => x.date === d).map((x) => {
+              const who = x.assignee ? team.get(x.assignee)?.name : undefined;
+              const tone = x.status === "Filled" ? "border-transparent bg-[#efe7fb]" : x.status === "Offered" ? "border-transparent bg-[#fdf1dc]" : "border-dashed border-[#cbb8e6] bg-surface";
+              return (
+                <div key={x.id} className={`pop mb-2 rounded-[10px] border px-2.5 py-2 text-[12px] leading-snug ${tone}`} id={`grid-${x.id}`} data-status={x.status}>
+                  <div className="font-semibold">{x.role}</div>
+                  <div className="text-muted tabular">{fmtTime(x.start)} to {fmtTime(x.end)}</div>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <span aria-hidden="true" className={`size-1.5 rounded-full ${x.status === "Filled" ? "bg-[#6d3fc0]" : x.status === "Offered" ? "bg-[#b7791f]" : "bg-[#cbb8e6]"}`} />
+                    <span className="truncate">{x.status === "Filled" ? who : x.status === "Offered" ? `Offered to ${who?.split(" ")[0] ?? "crew"}` : "Open"}</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
