@@ -12,6 +12,10 @@ Three fake apps on one Next.js site, for the MatchaNotté agent to drive through
 
 How traceroot eval runs shaped the agent, with real scores and trace ids: [agent/IMPROVEMENTS.md](../agent/IMPROVEMENTS.md).
 
+Proposed bench task, telling an approved payee from a near-identical lookalike, with our GUARD on/off results: [bench-task/lookalike-payee/README.md](../bench-task/lookalike-payee/README.md).
+
+Always-on inbox: `agent/up.sh` starts one smol cloud VM that polls the inbox every 5 s and runs the agent for each new email inside it; `agent/down.sh` stops it. `agent/run.sh --cloud` (one VM per run) is unchanged.
+
 Each app is styled as a different vendor: Trace HQ is a neutral SaaS back office (Geist, black and green), Primitive Wholesale is a B2B supplier portal (IBM Plex, navy and orange, square corners), Smol Teams is a friendly team app (DM Sans, purple, rounded).
 
 ## Run it

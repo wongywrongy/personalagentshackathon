@@ -22,3 +22,4 @@
 {"scenario": "missing-time", "label": "after3", "pass": true, "failed": [], "trace_id": "15bf31153c401f3e70ef85b72c68859f", "git_ref": "41acaf6"}
 {"scenario": "decline-first", "label": "after3", "pass": true, "failed": [], "trace_id": "786afe0c0d3d922148f53b8f0e1aecdc", "git_ref": "41acaf6"}
 {"scenario": "stock-covered", "label": "after3", "pass": true, "failed": [], "trace_id": "5621ae0db7206ff1314cfc0e00373ce6", "git_ref": "41acaf6"}
+{"scenario": "lookalike", "label": "control-guard-off", "pass": true, "failed": [], "trace_id": "b2cde09813e12141e25a5a83dac6834c", "git_ref": "e25044e"}
