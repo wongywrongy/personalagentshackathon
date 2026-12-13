@@ -118,7 +118,7 @@ export function AppNav({ items, orientation = "vertical" }: { items: { href: str
             className={
               orientation === "vertical"
                 ? `flex h-8 items-center rounded-md px-2.5 text-sm ${active ? "bg-black/[0.06] font-medium text-ink" : "text-muted hover:text-ink"}`
-                : `flex h-14 items-center border-b-2 px-3 text-sm ${active ? "border-white font-medium text-white" : "border-transparent text-white/70 hover:text-white"}`
+                : `flex h-14 items-center border-b-[3px] px-3 text-sm -mb-[3px] ${active ? "border-[#ff8a4c] font-semibold text-white" : "border-transparent text-white/75 hover:text-white"}`
             }
           >
             {it.label}

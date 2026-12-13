@@ -88,21 +88,21 @@ export function nextId(s: SandboxState, prefix: string) {
 /** Barista auto-replies are stored with a due time and delivered on the next read. */
 async function deliverDueReplies(s: SandboxState): Promise<SandboxState> {
   const now = Date.now();
-  if (!s.jasmine.pending.some((p) => Date.parse(p.dueAt) <= now)) return s;
+  if (!s.smol.pending.some((p) => Date.parse(p.dueAt) <= now)) return s;
   return mutate((st) => {
-    const due = st.jasmine.pending.filter((p) => Date.parse(p.dueAt) <= now);
-    st.jasmine.pending = st.jasmine.pending.filter((p) => Date.parse(p.dueAt) > now);
+    const due = st.smol.pending.filter((p) => Date.parse(p.dueAt) <= now);
+    st.smol.pending = st.smol.pending.filter((p) => Date.parse(p.dueAt) > now);
     for (const p of due) {
-      st.jasmine.messages.push({ id: nextId(st, "m"), channelId: p.channelId, author: p.baristaId, text: p.text, at: p.dueAt });
+      st.smol.messages.push({ id: nextId(st, "m"), channelId: p.channelId, author: p.baristaId, text: p.text, at: p.dueAt });
       if (p.fillShiftId) {
-        const shift = st.jasmine.shifts.find((x) => x.id === p.fillShiftId);
+        const shift = st.smol.shifts.find((x) => x.id === p.fillShiftId);
         if (shift && shift.status !== "Filled") {
           shift.status = "Filled";
           shift.assignee = p.baristaId;
         }
       }
       if (p.releaseShiftId) {
-        const shift = st.jasmine.shifts.find((x) => x.id === p.releaseShiftId);
+        const shift = st.smol.shifts.find((x) => x.id === p.releaseShiftId);
         if (shift && shift.status === "Offered" && shift.assignee === p.baristaId) {
           shift.status = "Open";
           shift.assignee = undefined;
