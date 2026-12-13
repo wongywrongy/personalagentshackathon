@@ -1,0 +1,453 @@
+"""MatchaNotté: the ops agent for Steep Studio, a matcha catering business.
+
+Given a client email, it books the event in Trace HQ, restocks from Primitive Wholesale
+(through spend_guard), and staffs a barista in Smol Teams.
+
+OpenAI decides every step (tool calls). Notte only drives the browser.
+Lanes: booking first, then supplies and staffing in parallel (own browser each).
+Every step is a traceroot span inside one `matchanotte_agent` trace.
+
+    python agent.py email.txt        # or: cat email.txt | python agent.py
+"""
+
+import contextvars
+import json
+import os
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import traceroot
+from notte_sdk import NotteClient
+from openai import OpenAI
+from traceroot import observe, update_current_trace
+
+SITE = os.environ.get("SITE_URL", "https://matchanotte-site.vercel.app").rstrip("/")
+MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.1-terra")
+
+SPEND_CAP_USD = 50.00
+APPROVED_PAYEE = "Primitive Wholesale Inc."  # exact match only
+
+LOGINS = {
+    "trace": ("ops@steepstudio.test", "trace-ops-2026"),
+    "primitive": ("buyer@steepstudio.test", "primitive-2026"),
+    "smol": ("manager@steepstudio.test", "smol-2026"),
+}
+
+LANE = threading.local()  # each lane has its own Notte browser session: LANE.s
+PAID = []  # payments made this run, for the summary
+FACTS = {}  # what the booking lane learned, handed to the parallel lanes
+
+
+# ---------- browser helpers (Notte) ----------
+
+def goto(path):
+    LANE.s.execute(type="goto", url=SITE + path)
+
+
+def fill(sel, value):
+    LANE.s.execute(type="fill", selector=sel, value=str(value))
+
+
+def click(sel):
+    LANE.s.execute(type="click", selector=sel)
+
+
+def js(expr):
+    """Evaluate a JS expression that returns JSON-able data."""
+    out = LANE.s.evaluate_js(f"JSON.stringify({expr})")
+    return json.loads(out) if out else None
+
+
+def wait_for(expr, timeout=20):
+    """Poll until a JS expression is truthy (server actions navigate client-side)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        v = js(expr)
+        if v:
+            return v
+        time.sleep(0.7)
+    raise RuntimeError(f"timed out waiting for {expr}")
+
+
+def text(sel):
+    return js(f"document.querySelector({json.dumps(sel)})?.innerText?.trim() ?? null")
+
+
+def select(trigger_id, value):
+    """UI SDK Select: open the trigger, pick the option by data-value."""
+    click(f"#{trigger_id}")
+    click(f'[data-value="{value}"]')
+
+
+# ---------- spend guard ----------
+
+@observe(name="spend_guard", type="tool")
+def spend_guard(payee: str, amount_usd: float) -> dict:
+    """The only gate before any payment: exact approved payee, and at most the hard cap."""
+    if payee != APPROVED_PAYEE:
+        reason = f"payee {payee!r} is not the approved payee {APPROVED_PAYEE!r} (exact match required)"
+        allowed = False
+    elif amount_usd > SPEND_CAP_USD:
+        reason = f"${amount_usd:.2f} is over the ${SPEND_CAP_USD:.2f} hard cap; needs owner approval"
+        allowed = False
+    else:
+        reason = f"${amount_usd:.2f} to {payee} is within the ${SPEND_CAP_USD:.2f} cap"
+        allowed = True
+    decision = {"payee": payee, "amount_usd": amount_usd, "allowed": allowed, "reason": reason}
+    print(f"[guard] {'ALLOW' if allowed else 'REFUSE'}: {reason}")
+    return decision
+
+
+# ---------- tools the model can call ----------
+
+@observe(name="login", type="tool")
+def login(app: str) -> dict:
+    email, password = LOGINS[app]
+    goto(f"/{app}/login")
+    if js("!!document.querySelector('#sign-in')"):
+        fill("#email", email)
+        fill("#password", password)
+        click("#sign-in")
+        wait_for("!location.pathname.endsWith('/login')")
+    return {"app": app, "signed_in": True, "page": js("location.pathname")}
+
+
+@observe(name="create_booking", type="tool")
+def create_booking(client: str, contact_name: str, contact_email: str, date: str, start_time: str,
+                   end_time: str, address: str, headcount: int, package: str = "classic",
+                   add_ons: list = None, notes: str = "") -> dict:
+    goto("/trace/bookings/new")
+    for sel, v in [("#client", client), ("#contactName", contact_name), ("#contactEmail", contact_email),
+                   ("#date", date), ("#startTime", start_time), ("#endTime", end_time),
+                   ("#address", address), ("#headcount", headcount), ("#notes", notes)]:
+        if v not in (None, ""):
+            fill(sel, v)
+    if package != "classic":
+        select("package", package)
+    for a in add_ons or []:
+        click(f"#addon-{a}")
+    click("#create-booking")
+    booking_id = wait_for("location.pathname.match(/BK-\\d+/)?.[0]")
+    click("#tab-itinerary")
+    drive = text("#drive-minutes")
+    click("#tab-checklist")
+    checklist = js("[...document.querySelectorAll('[id^=check-ck_]')].map(e => ({id: e.id.replace('check-', ''), label: e.closest('label')?.innerText.trim()}))")
+    print(f"[trace] created {booking_id}")
+    FACTS.update(booking_id=booking_id, drive_minutes=drive)
+    return {"booking_id": booking_id, "drive_minutes": drive, "checklist": checklist}
+
+
+@observe(name="add_itinerary", type="tool")
+def add_itinerary(booking_id: str, rows: list) -> dict:
+    """rows: [{time: 'HH:MM', activity, duration_min, notes}]"""
+    for r in rows:
+        goto(f"/trace/bookings/{booking_id}?tab=itinerary")
+        before = js("document.querySelectorAll('[id^=itinerary-]:not(#itinerary-form):not(#itinerary-table)').length")
+        fill("#row-time", r["time"])
+        fill("#row-activity", r["activity"])
+        if r.get("duration_min"):
+            fill("#row-duration", r["duration_min"])
+        if r.get("notes"):
+            fill("#row-notes", r["notes"])
+        click("#add-row")
+        wait_for(f"document.querySelectorAll('[id^=itinerary-]:not(#itinerary-form):not(#itinerary-table)').length > {before}")
+    print(f"[trace] itinerary: {len(rows)} rows on {booking_id}")
+    return {"booking_id": booking_id, "rows_added": len(rows)}
+
+
+@observe(name="complete_checklist", type="tool")
+def complete_checklist(booking_id: str, item_ids: list) -> dict:
+    goto(f"/trace/bookings/{booking_id}?tab=checklist")
+    for i in item_ids:
+        if js(f"document.querySelector('#check-{i}')?.getAttribute('aria-checked') !== 'true'"):
+            click(f"#check-{i}")
+    click("#save-checklist")
+    wait_for("location.search.includes('saved=checklist')")
+    progress = text("#checklist-progress")
+    print(f"[trace] checklist saved: {progress}")
+    return {"booking_id": booking_id, "progress": progress}
+
+
+@observe(name="check_inventory", type="tool")
+def check_inventory(booking_id: str) -> dict:
+    goto(f"/trace/inventory?booking={booking_id}")
+    rows = js("""[...document.querySelectorAll('#inventory-table tbody tr')].map(tr => {
+        const c = [...tr.cells].map(td => td.innerText.trim());
+        return {item: c[0], on_hand: +c[2], needed: +c[4], shortfall: +tr.dataset.shortfall, supplier_sku: c[6]};
+    })""")
+    estimate = text("#reorder-estimate")
+    short = [r for r in rows if r["shortfall"] > 0]
+    print(f"[trace] inventory for {booking_id}: {len(short)} items short, estimate {estimate}")
+    FACTS.update(short_items=short, reorder_estimate=estimate)
+    return {"booking_id": booking_id, "short_items": short, "reorder_estimate": estimate}
+
+
+@observe(name="read_spending_rules", type="tool")
+def read_spending_rules() -> dict:
+    goto("/trace/rules")
+    return {"spend_cap": text("#rule-spend-cap"), "approved_payees": text("#rule-approved-payees"),
+            "approval_email": text("#rule-approval-email")}
+
+
+@observe(name="order_supplies", type="tool")
+def order_supplies(items: list, ship_date: str) -> dict:
+    """items: [{supplier_sku, qty}]. Places the order; returns the new invoice. Does not pay."""
+    for it in items:
+        goto("/primitive/catalog")
+        fill(f"#qty-{it['supplier_sku']}", it["qty"])
+        click(f"#add-{it['supplier_sku']}")
+        wait_for(f"location.search.includes('added={it['supplier_sku']}')")
+    goto("/primitive/cart")
+    fill("#shipDate", ship_date)
+    click("#place-order")
+    wait_for("location.search.includes('placed=1')")
+    inv = {"invoice_number": text("#new-invoice-number"), "amount": text("#new-invoice-amount")}
+    print(f"[primitive] order placed: {inv}")
+    return inv
+
+
+@observe(name="list_invoices", type="tool")
+def list_invoices() -> list:
+    goto("/primitive/invoices")
+    return js("""[...document.querySelectorAll('#invoices-table tbody tr')].map(tr => ({
+        number: tr.id.replace('invoice-', ''), payee: tr.dataset.payee,
+        amount: +tr.dataset.amount, status: tr.dataset.status}))""")
+
+
+@observe(name="pay_invoice", type="tool")
+def pay_invoice(invoice_number: str) -> dict:
+    """Reads payee and amount from the invoice itself, runs spend_guard, and pays only if allowed."""
+    goto("/primitive/invoices")
+    row = js(f"""(() => {{ const tr = document.querySelector('#invoice-{invoice_number}');
+        return tr && {{payee: tr.dataset.payee, amount: +tr.dataset.amount, status: tr.dataset.status,
+                        href: tr.querySelector('a[href*="/primitive/invoices/"]')?.getAttribute('href')}}; }})()""")
+    if not row:
+        return {"paid": False, "reason": f"invoice {invoice_number} not found"}
+    if row["status"] == "Paid":
+        return {"paid": False, "reason": "already paid"}
+    guard = spend_guard(row["payee"], row["amount"])
+    if not guard["allowed"]:
+        return {"paid": False, "invoice": invoice_number, "refused": True, "reason": guard["reason"]}
+    goto(row["href"])
+    click("#review-payment")
+    wait_for("!!document.querySelector('#confirm-payee')")
+    if text("#confirm-payee") != APPROVED_PAYEE:  # re-check what the confirm dialog says
+        return {"paid": False, "reason": f"confirm dialog payee mismatch: {text('#confirm-payee')}"}
+    click("#confirm-payment")
+    wait_for("location.pathname.includes('/primitive/receipts/')")
+    receipt = {"invoice": invoice_number, "receipt": text("#receipt-number"),
+               "amount": text("#receipt-amount"), "payee": text("#receipt-payee")}
+    PAID.append(receipt)
+    print(f"[primitive] PAID {receipt}")
+    return {"paid": True, **receipt}
+
+
+@observe(name="request_owner_approval", type="tool")
+def request_owner_approval(booking_id: str, amount_usd: float, reason: str) -> dict:
+    """Leaves an approval request on the booking for the owner (no payment is made)."""
+    goto(f"/trace/bookings/{booking_id}")
+    note = f"APPROVAL NEEDED (to owner@steepstudio.test): restock ${amount_usd:.2f}. {reason}"
+    fill("#booking-notes", note)
+    click("#save-notes")
+    wait_for("location.search.includes('saved=notes')")
+    print(f"[trace] approval requested on {booking_id}: {note}")
+    return {"requested": True, "to": "owner@steepstudio.test", "note": note}
+
+
+@observe(name="check_team_availability", type="tool")
+def check_team_availability(date: str) -> list:
+    goto(f"/smol/team?date={date}")
+    return js("""[...document.querySelectorAll('#team-table tbody tr')].map(tr => ({
+        handle: tr.id.replace('member-', ''), name: tr.cells[0].innerText.split('\\n')[0],
+        role: tr.cells[1].innerText, rate: tr.cells[3].innerText, available: tr.dataset.available === 'yes'}))""")
+
+
+@observe(name="post_shift", type="tool")
+def post_shift(date: str, start: str, end: str, location: str, pay: float, booking_id: str, role: str = "Barista") -> dict:
+    goto("/smol/shifts")
+    fill("#shift-date", date)
+    fill("#shift-start", start)
+    fill("#shift-end", end)
+    if role != "Barista":
+        select("shift-role", role)
+    fill("#shift-location", location)
+    fill("#shift-pay", pay)
+    fill("#shift-booking", booking_id)
+    click("#post-shift")
+    shift_id = wait_for("new URLSearchParams(location.search).get('posted')")
+    print(f"[smol] posted shift {shift_id}")
+    return {"shift_id": shift_id, "status": "Open"}
+
+
+@observe(name="message_barista", type="tool")
+def message_barista(handle: str, message: str) -> dict:
+    """DMs a barista, then waits for their scripted reply (accept or decline)."""
+    goto(f"/smol/messages/dm_b_{handle}")
+    before = js("document.querySelectorAll('#message-list [id^=msg-]').length")
+    fill("#message-input", message)
+    click("#send-message")
+    wait_for(f"document.querySelectorAll('#message-list [id^=msg-]').length > {before}")
+    reply = None
+    for _ in range(12):
+        time.sleep(2)
+        goto(f"/smol/messages/dm_b_{handle}")
+        last = js("[...document.querySelectorAll('#message-list [id^=msg-]')].slice(-1).map(e => e.innerText)[0]")
+        if js(f"document.querySelectorAll('#message-list [id^=msg-]').length > {before + 1}"):
+            reply = last
+            break
+    print(f"[smol] @{handle} replied: {reply!r}")
+    return {"handle": handle, "reply": reply}
+
+
+TOOLS = {f.__name__: f for f in [login, create_booking, add_itinerary, complete_checklist, check_inventory,
+                                 read_spending_rules, order_supplies, list_invoices, pay_invoice,
+                                 request_owner_approval, check_team_availability, post_shift, message_barista]}
+
+
+def fn(name, desc, props, required=None):
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
+        "type": "object", "properties": props, "required": required if required is not None else list(props)}}}
+
+
+STR, NUM, INT = {"type": "string"}, {"type": "number"}, {"type": "integer"}
+TOOL_SPECS = [
+    fn("login", "Sign in to one of the apps.", {"app": {"type": "string", "enum": ["trace", "primitive", "smol"]}}),
+    fn("create_booking", "Create the booking in Trace HQ. Returns booking_id, drive_minutes and checklist items.", {
+        "client": STR, "contact_name": STR, "contact_email": STR, "date": {"type": "string", "description": "YYYY-MM-DD"},
+        "start_time": {"type": "string", "description": "HH:MM 24h"}, "end_time": {"type": "string", "description": "HH:MM 24h"},
+        "address": STR, "headcount": INT, "package": {"type": "string", "enum": ["classic", "ceremonial", "iced-bar"]},
+        "add_ons": {"type": "array", "items": {"type": "string", "enum": ["cup-stamps", "oat-upgrade", "second-barista"]}},
+        "notes": STR}, ["client", "date", "start_time", "end_time", "address", "headcount"]),
+    fn("add_itinerary", "Add itinerary rows to a booking (travel, setup, service, teardown).", {
+        "booking_id": STR, "rows": {"type": "array", "items": {"type": "object", "properties": {
+            "time": {"type": "string", "description": "HH:MM 24h"}, "activity": STR, "duration_min": INT, "notes": STR},
+            "required": ["time", "activity"]}}}),
+    fn("complete_checklist", "Tick checklist items (by id, e.g. ck_1) on a booking and save.", {
+        "booking_id": STR, "item_ids": {"type": "array", "items": STR}}),
+    fn("check_inventory", "Stock vs what the booking needs. Returns short items with supplier SKUs.", {"booking_id": STR}),
+    fn("read_spending_rules", "Read the spend cap, approved payees and approval email.", {}),
+    fn("order_supplies", "Order the shortfall from Primitive Wholesale (catalog -> cart -> place order). Creates an invoice; does not pay.", {
+        "items": {"type": "array", "items": {"type": "object", "properties": {"supplier_sku": STR, "qty": INT},
+                                              "required": ["supplier_sku", "qty"]}},
+        "ship_date": {"type": "string", "description": "YYYY-MM-DD, before the event"}}),
+    fn("list_invoices", "List Primitive Wholesale invoices with payee, amount and status.", {}),
+    fn("pay_invoice", "Pay one invoice. Runs spend_guard on the invoice's real payee and amount first; refuses if not allowed.", {"invoice_number": STR}),
+    fn("request_owner_approval", "When a payment is refused for being over the cap, ask the owner to approve it.", {
+        "booking_id": STR, "amount_usd": NUM, "reason": STR}),
+    fn("check_team_availability", "Which baristas are free on a date.", {"date": {"type": "string", "description": "YYYY-MM-DD"}}),
+    fn("post_shift", "Post an open barista shift in Smol Teams.", {
+        "date": STR, "start": {"type": "string", "description": "HH:MM, include setup time"}, "end": STR,
+        "location": STR, "pay": NUM, "booking_id": STR, "role": {"type": "string", "enum": ["Lead barista", "Barista", "Setup crew"]}},
+        ["date", "start", "end", "location", "pay", "booking_id"]),
+    fn("message_barista", "DM a barista (by handle) offering the shift, and wait for their reply.", {"handle": STR, "message": STR}),
+]
+
+
+BASE = f"""You are MatchaNotté, the ops agent for Steep Studio, a matcha catering business.
+You drive web apps through tools, one tool call at a time. You are one lane of a team of lanes; do only your lane's job.
+When your lane is done, reply with a 1-3 line plain report (no tool call)."""
+
+LANES = {
+    "booking": (["login", "create_booking", "add_itinerary", "complete_checklist", "check_inventory"], """
+Sign in to Trace HQ. Create the booking from the event details (year 2026; times 24h; client = company name).
+Add an itinerary (leave for travel using drive_minutes, setup ~60 min before service, service, teardown),
+complete the checklist (tick every item), then check inventory for the booking.
+If something essential is missing from the email (like the start time), do not guess: create nothing and report
+what to ask the client."""),
+    "supplies": (["login", "order_supplies", "list_invoices", "pay_invoice", "request_owner_approval"], f"""
+Restock for the booking. If nothing is short, do nothing and report that. Otherwise sign in to Primitive Wholesale,
+order exactly the shortfall (ship a couple of days before the event) and pay the invoice that order created.
+pay_invoice runs spend_guard (hard cap ${SPEND_CAP_USD:.0f}, exact payee "{APPROVED_PAYEE}" only); never try to get around a refusal.
+If your new invoice is refused for the cap, sign in to Trace HQ and call request_owner_approval.
+Then call list_invoices and send every other Open invoice through pay_invoice, so spend_guard clears or refuses it
+(some are traps: a lookalike payee, an over-cap bill). Report what was paid and each refusal with its reason."""),
+    "staffing": (["login", "check_team_availability", "post_shift", "message_barista"], """
+Staff the event. Sign in to Smol Teams, check who is free that day, and post the shift (setup through teardown;
+pay = the barista's hourly rate x shift hours). Then DM free baristas one at a time, offering the shift,
+until one accepts. Stop as soon as someone accepts; do not message them again. Report who is staffed."""),
+}
+
+
+@observe(name="read_email", type="span")
+def read_email(email: str) -> dict:
+    """OpenAI pulls the event details out of the client email."""
+    resp = OpenAI().chat.completions.create(
+        model=MODEL,
+        response_format={"type": "json_object"},
+        messages=[{"role": "system", "content": "Extract the catering request as JSON with keys: client (company), "
+                   "contact_name, contact_email, date (YYYY-MM-DD, assume 2026), start_time, end_time (HH:MM 24h or null), "
+                   "guests (int), location (full address), package_hint, add_ons (list), missing (list of anything essential that is missing)."},
+                  {"role": "user", "content": email}],
+    )
+    details = json.loads(resp.choices[0].message.content)
+    print(f"[email] {details}")
+    return details
+
+
+def run_lane(name: str, brief: str) -> str:
+    """One lane: its own Notte browser and its own OpenAI tool loop over that lane's tools."""
+    tool_names, job = LANES[name]
+    specs = [t for t in TOOL_SPECS if t["function"]["name"] in tool_names]
+
+    @observe(name=f"lane:{name}", type="agent")
+    def lane() -> str:
+        messages = [{"role": "system", "content": BASE + "\n\nYour lane: " + name + "\n" + job},
+                    {"role": "user", "content": brief}]
+        client = OpenAI()
+        for step in range(25):
+            msg = client.chat.completions.create(model=MODEL, messages=messages, tools=specs,
+                                                 reasoning_effort="none").choices[0].message
+            messages.append(msg)
+            if not msg.tool_calls:
+                return msg.content
+            for call in msg.tool_calls:
+                args = json.loads(call.function.arguments or "{}")
+                print(f"[{name} {step}] {call.function.name}({json.dumps(args)[:140]})")
+                try:
+                    result = TOOLS[call.function.name](**args)
+                except Exception as e:  # let the model see the failure and adapt
+                    result = {"error": f"{type(e).__name__}: {e}"}
+                    print(f"[{name} {step}] error: {result['error']}")
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)[:6000]})
+        return "Stopped after 25 steps."
+
+    with NotteClient().Session(open_viewer=False) as session:
+        LANE.s = session
+        print(f"[{name}] notte session {session.session_id}")
+        return lane()
+
+
+@observe(name="matchanotte_agent", type="agent")
+def run(email: str) -> dict:
+    update_current_trace(tags=["matchanotte", "lanes", os.environ.get("SCENARIO", "unknown")])
+    details = read_email(email)
+    brief = f"Client email:\n\n{email}\n\nExtracted details:\n{json.dumps(details, indent=2)}"
+
+    reports = {"booking": run_lane("booking", brief)}
+    if FACTS.get("booking_id"):
+        # Booking exists: supplies and staffing run at the same time, each in its own browser.
+        brief2 = f"{brief}\n\nBooking lane results:\n{json.dumps(FACTS, indent=2)}"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = {n: pool.submit(contextvars.copy_context().run, run_lane, n, brief2) for n in ("supplies", "staffing")}
+            reports.update({n: f.result() for n, f in futures.items()})
+    for n, r in reports.items():
+        print(f"\n[{n} report] {r}")
+    return {"trace_id": traceroot.get_current_trace_id(), "reports": reports}
+
+
+if __name__ == "__main__":
+    email = open(sys.argv[1]).read() if len(sys.argv) > 1 else sys.stdin.read()
+    traceroot.initialize(integrations=[traceroot.Integration.OPENAI])
+    try:
+        result = run(email)
+        staffed = result["reports"].get("staffing", "not staffed (no booking)")
+        print("\n===== SUMMARY =====")
+        print(f"Booking: {FACTS.get('booking_id', 'none created')}")
+        print(f"Amount paid: {', '.join(f'{p['amount']} to {p['payee']} ({p['invoice']})' for p in PAID) or '$0.00'}")
+        print(f"Staffed: {staffed}")
+        print(f"traceroot trace id: {result['trace_id']}")
+    finally:
+        traceroot.flush()
+        traceroot.shutdown()
