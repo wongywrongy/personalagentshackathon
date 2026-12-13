@@ -49,6 +49,7 @@ fi
 THREAD_ID="${THREAD_ID:-${EMAIL_ID:-$SCENARIO-$(date +%s)}}"
 post() { curl -sS -X POST "$SITE_URL/api/run" -H 'content-type: application/json' -d "$1" >/dev/null 2>&1 || true; }
 allowed() {  # is $1 on ALLOWED_SENDERS?
+  [ -n "$1" ] && [ "${ALLOWED_SENDERS:-}" = "*" ] && return 0
   [ -n "$1" ] && echo ",${ALLOWED_SENDERS:-}," | tr 'A-Z' 'a-z' | tr -d ' ' | grep -qF ",$1,"
 }
 echo "[thread] $THREAD_ID ($RUN_SOURCE)"

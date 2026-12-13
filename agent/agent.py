@@ -438,7 +438,7 @@ When your lane is done, reply with a 1-3 line plain report (no tool call)."""
 
 LANES = {
     "booking": (["login", "create_booking", "add_itinerary", "complete_checklist", "check_inventory"], """
-Sign in to Trace HQ. Create the booking from the event details (year 2026; times 24h; client = company name).
+Sign in to Trace HQ. Create the booking from the event details (use the date as given; if it has no year, the next upcoming one; times 24h; client = company name, or the contact's name for a personal event).
 House defaults, never asked of the client: setup starts 60 min before service, teardown ends 30 min after service,
 drive time comes from the site (drive_minutes). Write them into the booking notes as "Assumptions: ...".
 Add an itinerary (leave for travel using drive_minutes, setup, service, teardown),
@@ -469,7 +469,7 @@ def read_email(email: str) -> dict:
         model=MODEL,
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": "Extract the catering request as JSON with keys: client (company), "
-                   "contact_name, contact_email, date (YYYY-MM-DD, assume 2026, or null), start_time, end_time (HH:MM 24h or null), "
+                   "contact_name, contact_email, date (YYYY-MM-DD; if no year is given, the next upcoming one; or null), start_time, end_time (HH:MM 24h or null), "
                    "guests (int or null), location (full address or null), package_hint (classic|ceremonial|iced-bar or null), "
                    "add_ons (list), ask (2 to 5 lowercase words naming the service and occasion, e.g. 'matcha bar for team offsite'), "
                    "known (list of {label, value} for the client facts the email does state, e.g. Company, Contact, Occasion, Guests), "
