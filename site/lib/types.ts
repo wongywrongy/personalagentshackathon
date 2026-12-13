@@ -176,10 +176,18 @@ export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
   { key: "done", label: "Ready", via: "traceroot" },
 ];
 export type GuardVerdict = { label: string; verdict: "allowed" | "refused"; reason: string; amount: number; at: string };
+export type RunStatus = "queued" | "running" | "waiting on form" | "stopped" | "done";
+/** One client thread: keyed by threadId (the inbound email id). */
 export type Run = {
-  id: string;
-  status: "idle" | "running" | "done" | "failed";
+  threadId: string;
+  clientName?: string;
+  company?: string;
+  subject?: string;
+  requestId?: string;
+  status: RunStatus;
+  stoppedReason?: string;
   startedAt: string;
+  updatedAt: string;
   title?: string;
   steps: { key: StepKey; state: StepState; at?: string }[];
   spent: number;
@@ -189,4 +197,9 @@ export type Run = {
   smol?: { machineId?: string; image?: string; network?: string; ttl?: number | string; keys?: string };
   model?: string;
   guard: GuardVerdict[];
+  email: { theirs?: string; ourReply?: string; formUrl?: string; answers?: Record<string, string | boolean> };
+};
+export type RunSummary = Pick<Run, "threadId" | "clientName" | "company" | "subject" | "status" | "stoppedReason" | "updatedAt" | "startedAt"> & {
+  doneSteps: number;
+  dots: StepState[];
 };

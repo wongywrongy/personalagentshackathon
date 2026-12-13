@@ -6,19 +6,18 @@ import { useEffect, useRef } from "react";
  * A hand-drawn cup that fills with matcha. Two aligned stills (empty, full) in one box;
  * the full one is revealed from the bottom by a window whose top edge is a scrolling sine wave.
  */
-const H = 240; // box height, px
-const W = Math.round((H * 390) / 520); // the stills are 390 x 520
-const TOP = 0.0954 * H; // liquid surface when full (just above the foam, inside the rim)
-const BOT = 0.948 * H; // inside bottom of the cup
 const A = 5; // wave amplitude, px
+const TOP = 0.0954; // liquid surface when full, as a share of the height (just above the foam, inside the rim)
+const BOT = 0.948; // inside bottom of the cup
 
-/** Window top (px) for a progress: the wave sits fully below BOT at 0 and fully above TOP at 1. */
-const levelTop = (p: number) => BOT + A + Math.min(1, Math.max(0, p)) * (TOP - A - (BOT + A)) - A;
+/** Window top (px) for a progress: the wave sits fully below the bottom at 0 and fully above the foam at 1. */
+const levelTop = (p: number, H: number) => BOT * H + A + Math.min(1, Math.max(0, p)) * (TOP * H - A - (BOT * H + A)) - A;
 
 const WAVE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='${2 * A}'%3E%3Cpath d='M0 ${A} Q15 0 30 ${A} T60 ${A} V${2 * A} H0Z'/%3E%3C/svg%3E")`;
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 
-export function MatchaCup({ progress, className, style }: { progress: number; className?: string; style?: React.CSSProperties }) {
+export function MatchaCup({ progress, height: H = 240, className, style }: { progress: number; height?: number; className?: string; style?: React.CSSProperties }) {
+  const W = Math.round((H * 390) / 520); // the stills are 390 x 520
   const win = useRef<HTMLDivElement>(null);
   const slosh = useRef<HTMLDivElement>(null);
   const last = useRef<number | null>(null);
@@ -26,7 +25,7 @@ export function MatchaCup({ progress, className, style }: { progress: number; cl
   useEffect(() => {
     const el = win.current;
     if (!el) return;
-    const to = levelTop(progress);
+    const to = levelTop(progress, H);
     const from = last.current;
     last.current = to;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -43,17 +42,17 @@ export function MatchaCup({ progress, className, style }: { progress: number; cl
       [{ transform: "rotate(0deg)" }, { transform: "rotate(-3deg)" }, { transform: "rotate(2deg)" }, { transform: "rotate(0deg)" }],
       { duration: 500, easing: EASE },
     );
-  }, [progress]);
+  }, [progress, H]);
 
   return (
     <div className={`mc ${progress >= 1 ? "mc-full" : ""} ${className ?? ""}`} style={{ width: W, height: H, ...style }} role="img" aria-label={`Cup ${Math.round(progress * 100)}% full`}>
-      <style>{CSS}</style>
+      <style>{css(W, H)}</style>
       <div className="mc-float">
         <div className="mc-jitter">
           <div className="mc-slosh" ref={slosh}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/cup-empty.png" alt="" className="mc-img" />
-            <div className="mc-win" ref={win} style={{ top: levelTop(0) }}>
+            <div className="mc-win" ref={win} style={{ top: levelTop(0, H) }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/cup-full.png" alt="" className="mc-img mc-full-img" />
             </div>
@@ -64,10 +63,10 @@ export function MatchaCup({ progress, className, style }: { progress: number; cl
   );
 }
 
-const CSS = `
+const css = (W: number, H: number) => `
 .mc{position:relative;flex:none}
 .mc-float,.mc-jitter,.mc-slosh{position:absolute;inset:0;transform-origin:50% 92%}
-.mc-img{position:absolute;left:0;top:0;width:${W}px;height:${H}px;display:block;user-select:none;pointer-events:none}
+.mc-img{position:absolute;left:0;top:0;width:${W}px;height:${H}px;display:block;user-select:none;pointer-events:none;filter:url(#wob)}
 .mc-win{position:absolute;left:0;right:0;bottom:0;overflow:hidden;
   -webkit-mask-image:${WAVE},linear-gradient(#000,#000);mask-image:${WAVE},linear-gradient(#000,#000);
   -webkit-mask-repeat:repeat-x,no-repeat;mask-repeat:repeat-x,no-repeat;

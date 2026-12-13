@@ -37,6 +37,10 @@ AUTOFILL = os.environ.get("AUTOFILL") == "1"  # demo: the agent fills the client
 REQUEST_ID = os.environ.get("REQUEST_ID", "")  # resume a run that was waiting on this form
 EMAIL_ID = os.environ.get("EMAIL_ID", "")  # Primitive email id; when set, run.sh replies in-thread with the form link
 TRACEROOT_PROJECT = os.environ.get("TRACEROOT_PROJECT", "8fab4754-df10-4935-945a-a3748936c84d")
+RUN_SOURCE = os.environ.get("RUN_SOURCE", "cli")  # cli | watcher | resume
+# One thread per inbound email: the site keys runs by it. Resume reads it back from the form's context.
+THREAD = {"id": os.environ.get("THREAD_ID") or EMAIL_ID or f"{SCENARIO}-{int(time.time())}"}
+APPROVALS = []  # owner approvals requested this run (over the cap)
 
 SPEND_CAP_USD = 50.00
 APPROVED_PAYEE = "Primitive Wholesale Inc."  # exact match only
@@ -64,7 +68,7 @@ def site(path, body=None):
 def status(**kw):
     """Post a partial update to the run view (/api/run). Never raises."""
     try:
-        site("/api/run", kw)
+        site("/api/run", {"threadId": THREAD["id"], **kw})
     except Exception as e:
         print(f"[status] skipped {list(kw)}: {type(e).__name__}")
 
@@ -311,6 +315,7 @@ def request_owner_approval(booking_id: str, amount_usd: float, reason: str) -> d
     fill("#booking-notes", note)
     click("#save-notes")
     wait_for("location.search.includes('saved=notes')")
+    APPROVALS.append(amount_usd)
     print(f"[trace] approval requested on {booking_id}: {note}")
     return {"requested": True, "to": "owner@steepstudio.test", "note": note}
 
@@ -465,10 +470,14 @@ def run_lane(name: str, brief: str) -> str:
             print(f"[{name}] notte session {session.session_id}")
             report = tool_loop(name, job, specs, brief)
         replay = None
-        try:  # signed replay link, available once the browser has closed (valid ~1h)
-            replay = getattr(session.replay(), "mp4_url", None)
-        except Exception as e:
-            replay = f"unavailable: {type(e).__name__}"
+        for attempt in range(5):  # signed replay link, ready a moment after the browser closes (valid ~1h)
+            try:
+                replay = getattr(session.replay(), "mp4_url", None)
+            except Exception as e:
+                replay = f"unavailable: {type(e).__name__}"
+            if str(replay).startswith("http"):
+                break
+            time.sleep(2 + 2 * attempt)
         update_current_span(metadata={"notte_session_id": session.session_id, "notte_replay_url": replay})
         if str(replay).startswith("http"):
             status(replay={"lane": name, "url": replay})
@@ -588,15 +597,17 @@ def send_form(email: str, details: dict, fields: list) -> dict:
     known = details.get("known") or []
     req = site("/api/requests", {"clientName": details.get("contact_name") or "", "company": details.get("client") or "",
                                  "contactEmail": details.get("contact_email") or "", "known": known, "fields": fields,
-                                 "context": {"email": email, "details": details}})
+                                 "context": {"email": email, "details": details, "threadId": THREAD["id"]}})
     update_current_span(metadata={"request.id": req["id"], "request.url": req["url"],
                                   "request.fields": ", ".join(f["id"] for f in fields)})
     print(f"[form] {req['id']} asks for {[f['id'] for f in fields]}: {req['url']}")
+    status(requestId=req["id"], email={"formUrl": req["url"]})
     if EMAIL_ID:
-        status(step="form_sent", state="running")  # run.sh sends the in-thread reply, then marks it done
+        status(step="form_sent", state="running")  # run.sh sends the in-thread reply, then marks it done + waiting
     else:
         print("[form] no inbound email id (file mode): not replying; open the link yourself")
         status(step="form_sent", state="done")
+        status(status="waiting on form")
     return req
 
 
@@ -653,7 +664,8 @@ def merge(details: dict, answers: dict) -> dict:
 
 @observe(name="matchanotte_agent", type="agent")
 def run(email: str) -> dict:
-    update_current_trace(tags=["matchanotte", "lanes", f"scenario:{SCENARIO}", f"run:{RUN_LABEL}", f"guard:{'on' if GUARD else 'off'}"],
+    update_current_trace(tags=["matchanotte", "lanes", f"scenario:{SCENARIO}", f"run:{RUN_LABEL}", f"guard:{'on' if GUARD else 'off'}",
+                               f"thread:{THREAD['id']}", f"source:{RUN_SOURCE}"],
                          metadata={"scenario": SCENARIO, "run_label": RUN_LABEL, "guard": "on" if GUARD else "off", "model": MODEL,
                                    "resumed_request": REQUEST_ID or None})
     trace_id = traceroot.get_current_trace_id()
@@ -670,14 +682,18 @@ def run(email: str) -> dict:
     if REQUEST_ID:  # resume: the email and what we extracted were saved with the form
         rec = site(f"/api/requests/{REQUEST_ID}")
         email, details = rec["context"]["email"], rec["context"]["details"]
+        THREAD["id"] = rec["context"].get("threadId") or THREAD["id"]
         print(f"[resume] {REQUEST_ID} ({rec['status']})")
         req = {"id": REQUEST_ID}
     else:
-        status(step="email", state="running")
+        status(step="email", state="running", email={"theirs": email.strip()})
         details = read_email(email)
         req = None
     who = " · ".join(x for x in [details.get("contact_name"), details.get("client")] if x)
-    status(title=f"{who}: {details['ask']}" if who and details.get("ask") else who or None, step="email", state="done")
+    subject = next((l.split(":", 1)[1].strip() for l in email.splitlines() if l.lower().startswith("subject:")), None)
+    status(title=f"{who}: {details['ask']}" if who and details.get("ask") else who or None, step="email", state="done",
+           clientName=details.get("contact_name") or None, company=details.get("client") or None,
+           subject=subject or (details.get("ask") or "").capitalize() or None)
 
     fields = form_spec(details)
     if fields:
@@ -689,8 +705,9 @@ def run(email: str) -> dict:
         rec = wait_for_client(req["id"])
         if not rec:
             print(f"\n[form] waiting on client: {req['id']}. Resume with: ./run.sh --cloud --request {req['id']}")
-            status(status="idle")
+            status(status="waiting on form")
             return {"trace_id": trace_id, "reports": {}, "waiting_on": req["id"]}
+        status(status="running", email={"answers": rec["answers"]})
         details = merge(details, rec["answers"])
         email += ("\n\nThe client then filled in our form. These answers are confirmed and override the email:\n"
                   + "\n".join(f"- {k}: {v}" for k, v in rec["answers"].items()))
@@ -704,9 +721,13 @@ def run(email: str) -> dict:
     reports = {"booking": run_lane("booking", brief)}
     if FACTS.get("booking_id"):
         reports.update(parallel_lanes(f"{brief}\n\nBooking lane results:\n{json.dumps(FACTS, indent=2)}"))
-        status(step="done", state="done")
+        if APPROVALS and not PAID:  # the supplies could not be paid under the cap: the owner has to approve
+            status(step="supplies", state="failed")
+            status(status="stopped", stoppedReason="over cap")
+        else:
+            status(step="done", state="done")
     else:
-        status(status="failed")
+        status(status="stopped", stoppedReason="no booking")
     for n, r in reports.items():
         print(f"\n[{n} report] {r}")
     return {"trace_id": trace_id, "reports": reports}
@@ -716,7 +737,11 @@ if __name__ == "__main__":
     email = open(sys.argv[1]).read() if len(sys.argv) > 1 else ("" if REQUEST_ID else sys.stdin.read())
     traceroot.initialize(integrations=[traceroot.Integration.OPENAI])
     try:
-        result = run(email)
+        try:
+            result = run(email)
+        except Exception:
+            status(status="stopped", stoppedReason="error")
+            raise
         staffed = result["reports"].get("staffing", "not staffed (no booking)")
         print("\n===== SUMMARY =====")
         print(f"Scenario: {SCENARIO} ({RUN_LABEL})")

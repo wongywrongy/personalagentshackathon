@@ -1,12 +1,12 @@
-import { activityFeed } from "@/lib/activity";
-import { foldRun } from "@/lib/run";
-import { appendRunEvent, getState, runEvents } from "@/lib/store";
+import { foldRuns, summarize } from "@/lib/run";
+import { appendRunEvent, runEvents } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/run  partial updates from the agent, any mix of:
- *   {start:true, title?} {step, state} {spent} {traceUrl} {replay:{lane,url}} {smol:{...}} {guard:{label,verdict,reason,amount}} {model} {status}
+ * POST /api/run  partial update for one client thread. Always send threadId. Any mix of:
+ *   {start:true} {step,state} {status,stoppedReason} {clientName,company,subject,requestId,title}
+ *   {email:{theirs,ourReply,formUrl,answers}} {spent} {traceUrl} {replay:{lane,url}} {smol:{...}} {guard:{...}} {model}
  */
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -15,8 +15,9 @@ export async function POST(req: Request) {
   return Response.json({ ok: true });
 }
 
-/** GET /api/run  the current run plus recent activity across the apps. */
+/** GET /api/run  the newest thread's run (older callers). Use /api/runs and /api/run/<threadId>. */
 export async function GET() {
-  const [events, s] = await Promise.all([runEvents(), getState()]);
-  return Response.json({ run: foldRun(events), activity: activityFeed(s, 8), scenario: s.scenario });
+  const runs = foldRuns(await runEvents());
+  const newest = summarize(runs)[0];
+  return Response.json({ run: newest ? runs[newest.threadId] : null });
 }

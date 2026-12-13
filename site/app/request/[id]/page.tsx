@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CheckboxField, SelectField } from "@/components/ui";
+import { HandRule } from "@/components/hand";
 import { getState } from "@/lib/store";
 import type { RequestField } from "@/lib/types";
 import { submitForm } from "./actions";
@@ -36,54 +37,87 @@ export default async function Page({ params, searchParams }: PageProps<"/request
   const rest = rec.fields.filter((f) => f.type !== "toggle");
 
   return (
-    <div data-brand="trace" className="min-h-screen bg-[#F6F4EE] px-4 py-10 text-[#111110] sm:py-16"
-      style={{ background: "#F6F4EE", ["--accent" as string]: "#4E7A2E", ["--primary" as string]: "#111110", ["--ui-ring" as string]: "#4E7A2E" }}>
-      <main className="mx-auto w-full max-w-[600px]">
-        <div className="mb-6 flex items-center gap-2.5">
+    <div data-brand="trace" className="rq"
+      style={{ background: "#FFFFFF", ["--accent" as string]: "#6E8F2F", ["--primary" as string]: "#1A1A1A", ["--ui-ring" as string]: "#6E8F2F" }}>
+      <style>{RQ_CSS}</style>
+      <main className="rq-main">
+        <div className="rq-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/mark.svg" alt="" width={28} height={28} />
-          <span className="text-[15px] font-semibold tracking-tight">Steep Studio</span>
-          <span className="text-[13px] text-[#77766F]">· matcha catering</span>
+          <img src="/brand/mark.svg" alt="" width={32} height={32} />
+          <span className="rq-word">steep studio</span>
+          <span className="rq-muted">· matcha catering</span>
         </div>
-        <section className="rounded-xl border border-[#E2E0D7] bg-white px-6 py-7 sm:px-8">
-          {done ? (
-            <div id="request-thanks">
-              <h1 className="text-xl font-semibold tracking-tight">Thanks, {first}. That&apos;s everything we need.</h1>
-              <p className="mt-2 text-sm text-[#77766F]">
-                {sp.sent ? "We're booking it now. A confirmation and itinerary will follow by email." : `This form (${rec.id}) was already sent. We're on it.`}
-              </p>
-            </div>
-          ) : (
-            <form action={submitForm.bind(null, rec.id)} className="flex flex-col gap-5" id="request-form">
-              <div>
-                <p className="text-[13px] text-[#77766F]">{rec.company ? `For ${rec.company}` : "Your event"} · {rec.id}</p>
-                <h1 className="mt-1 text-xl font-semibold tracking-tight">Just a few details, {first}</h1>
-              </div>
-              {rec.known.length ? (
-                <div>
-                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-[.08em] text-[#77766F]">From your email</p>
-                  <ul id="request-known">
-                    {rec.known.map((k) => (
-                      <li key={k.label} className="flex justify-between gap-4 border-t border-[#E2E0D7] py-2 text-sm">
-                        <span className="text-[#77766F]">{k.label}</span>
-                        <span className="text-right font-medium">{k.value} <span className="text-[#4E7A2E]" aria-hidden="true">✓</span></span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {done ? (
+          <div id="request-thanks">
+            <h1 className="rq-h1">thanks, {first.toLowerCase()}</h1>
+            <HandRule width={560} seed={1.7} />
+            <p className="rq-p">
+              {sp.sent ? "That's everything we need. We're booking it now, and a confirmation and itinerary will follow by email." : `This form (${rec.id}) was already sent. We're on it.`}
+            </p>
+          </div>
+        ) : (
+          <form action={submitForm.bind(null, rec.id)} id="request-form">
+            <p className="rq-muted">{rec.company ? `For ${rec.company}` : "Your event"} · {rec.id}</p>
+            <h1 className="rq-h1">just a few details</h1>
+            <HandRule width={560} seed={1.7} />
+            <p className="rq-p">Hi {first}, thanks for reaching out. A couple of things and we can lock in your matcha bar.</p>
+            {rec.known.length ? (
+              <section className="rq-sec">
+                <h2 className="rq-h2">from your email</h2>
+                <HandRule width={220} seed={3.1} />
+                <ul id="request-known">
+                  {rec.known.map((k) => (
+                    <li key={k.label} className="rq-known">
+                      <span className="rq-tick" aria-hidden="true">
+                        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.3 L5 8.6 L9.6 3.4" fill="none" stroke="#1A1A1A" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      </span>
+                      <span className="rq-muted rq-k">{k.label}</span>
+                      <span>{k.value}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            <section className="rq-sec">
+              <h2 className="rq-h2">what we still need</h2>
+              <HandRule width={260} seed={4.4} />
+              <div className="rq-grid">
                 {rest.map((f) => (
-                  <div key={f.id} className={WIDE.has(f.id) ? "sm:col-span-2" : ""}><FieldInput f={f} /></div>
+                  <div key={f.id} className={WIDE.has(f.id) ? "rq-wide" : ""}><FieldInput f={f} /></div>
                 ))}
               </div>
-              {toggles.length ? <div className="flex flex-col gap-2.5">{toggles.map((f) => <FieldInput key={f.id} f={f} />)}</div> : null}
-              <button type="submit" id="submit-request" className="btn btn-primary h-11 w-full text-[15px]">Send</button>
-            </form>
-          )}
-        </section>
-        <p className="mt-4 text-center text-xs text-[#77766F]">Sent by MatchaNotté, Steep Studio&apos;s booking assistant.</p>
+              {toggles.length ? <div className="rq-toggles">{toggles.map((f) => <FieldInput key={f.id} f={f} />)}</div> : null}
+            </section>
+            <button type="submit" id="submit-request" className="rq-btn">send it over</button>
+          </form>
+        )}
+        <p className="rq-foot">Sent by matchaNotté, Steep Studio&apos;s booking assistant.</p>
       </main>
     </div>
   );
 }
+
+const RQ_CSS = `
+.rq{min-height:100vh;color:#1A1A1A;font-family:var(--font-outfit),system-ui,sans-serif;font-weight:300;letter-spacing:.03em;font-size:15px;padding:64px}
+.rq-main{max-width:560px;margin:0 auto}
+.rq-brand{display:flex;align-items:center;gap:10px;margin-bottom:48px}
+.rq-word{font-family:var(--font-gaegu),cursive;font-size:30px;letter-spacing:.05em}
+.rq-muted{color:#8A8A8A;font-size:13px}
+.rq-h1{font-family:var(--font-gaegu),cursive;font-weight:400;font-size:52px;line-height:52px;letter-spacing:.05em;margin:6px 0 8px}
+.rq-h2{font-family:var(--font-gaegu),cursive;font-weight:400;font-size:26px;letter-spacing:.04em;margin:0 0 4px}
+.rq-p{margin:20px 0 0;line-height:23px;color:#1A1A1A}
+.rq-sec{margin-top:44px}
+.rq-known{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #ECECEC;font-size:14px}
+.rq-k{width:110px;flex:none;font-size:14px}
+.rq-tick{width:20px;height:20px;flex:none;border-radius:50%;background:#B9D17E;border:1.4px solid #1A1A1A;display:flex;align-items:center;justify-content:center}
+.rq-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 20px;margin-top:20px}
+.rq-wide{grid-column:span 2}
+.rq-toggles{display:flex;flex-direction:column;gap:12px;margin-top:20px}
+.rq .label{font-family:var(--font-gaegu),cursive;font-size:20px;font-weight:400;letter-spacing:.04em;color:#1A1A1A;text-transform:lowercase}
+.rq .input,.rq [data-testid^="req-"]:not([role="checkbox"]):not(button[type="submit"]){border:1.5px solid #1A1A1A!important;border-radius:12px!important;height:44px;background:#fff;box-shadow:none!important;font-family:inherit;font-weight:300;letter-spacing:.03em;font-size:15px}
+.rq [role="checkbox"]{border:1.5px solid #1A1A1A!important;border-radius:6px!important}
+.rq-btn{margin-top:40px;width:100%;height:52px;border-radius:999px;background:#B9D17E;color:#1A1A1A;border:1.6px solid #1A1A1A;font-family:var(--font-gaegu),cursive;font-size:24px;letter-spacing:.05em;cursor:pointer;transition:transform .2s,background .2s}
+.rq-btn:hover{background:#AFC873;transform:translateY(-1px)}
+.rq-foot{margin-top:48px;text-align:center;color:#8A8A8A;font-size:12px}
+@media (max-width:640px){.rq{padding:32px 20px}.rq-grid{grid-template-columns:1fr}.rq-wide{grid-column:auto}.rq-h1{font-size:40px;line-height:42px}}
+`;
