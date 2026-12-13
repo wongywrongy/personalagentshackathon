@@ -2,12 +2,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HandRule } from "@/components/hand";
+import { ClientInvoiceCard } from "@/components/client-invoice-card";
+import { DocCard, day, money2 } from "@/components/doc-card";
 import { RUN_STEPS, type Booking, type ClientInvoice, type Payment, type RequestField, type Run, type Shift } from "@/lib/types";
 
 /** Everything GET /api/run/<threadId> returns: the run plus the records the station modals show. */
 export type Detail = {
   run: Run | null;
-  activity: { at: string; source: string; text: string; href?: string }[];
+  activity: { at: string; source: string; text: string; href?: string; tone?: "paid" | "refused" | "skipped" }[];
   booking?: Booking | null;
   staffing?: { shifts: Shift[]; accepted: string | null; chat: { at: string; who: string; text: string }[] };
   invoice?: ClientInvoice | null;
@@ -17,14 +19,18 @@ export type Detail = {
     createdAt: string; submittedAt?: string; missing: string[];
   } | null;
   stock?: { item: string; unit: string; onHand: number; needed: number; short: number }[];
+  bills?: Bill[];
+  rules?: { spendCap: number; approvedPayees: string[] };
+};
+export type Bill = {
+  number: string; payee: string; remitTo: string; description: string; amount: number; issued: string; due: string; status: string;
+  lines: { sku: string; name: string; qty: number; price: number }[] | null; receipt: string | null; paidAt: string | null; method: string | null;
 };
 
 const DASH = "––";
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 const NOTTE_CONSOLE = "https://console.notte.cc/sessions";
 export const LANE_OF: Record<number, string> = { 3: "booking", 5: "supplies", 6: "staffing" };
-const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const money0 = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const lower = (s: string) => s.toLowerCase();
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : DASH;
@@ -103,9 +109,9 @@ export function StationModal({ step: first, origin, detail, onClose }: {
           {step === 2 ? <FormBackView run={run} req={detail.request} /> : null}
           {step === 3 ? <BookingView run={run} b={detail.booking} /> : null}
           {step === 4 ? <ItineraryView run={run} b={detail.booking} staff={detail.staffing} /> : null}
-          {step === 5 ? <StockView run={run} stock={detail.stock ?? []} payments={detail.payments ?? []} hasBooking={!!detail.booking} /> : null}
+          {step === 5 ? <StockView run={run} stock={detail.stock ?? []} bills={detail.bills ?? []} rules={detail.rules} hasBooking={!!detail.booking} /> : null}
           {step === 6 ? <StaffingView run={run} s={detail.staffing} /> : null}
-          {step === 7 ? <InvoiceView run={run} inv={detail.invoice} /> : null}
+          {step === 7 ? <InvoiceView run={run} inv={detail.invoice} b={detail.booking} /> : null}
         </div>
         <div className="sm-nav">
           <button onClick={() => go(-1)} disabled={step === 0} id="modal-prev">← {step > 0 ? lower(RUN_STEPS[step - 1].label) : "prev"}</button>
@@ -287,18 +293,21 @@ function ItineraryView({ run, b, staff }: { run: Run; b?: Booking | null; staff?
   );
 }
 
-/* 5 · money out: what the job needs vs the shelf, then the supplier bills under the $50 limit */
-function plainReason(r: string, cap: number) {
-  if (/not the approved payee|not on file|lookalike/i.test(r)) return "lookalike payee: not the supplier we pay";
-  if (/run total|would (take|bring|push)/i.test(r)) return `would take this job over the ${money0(cap)} limit, owner must approve`;
-  if (/over .*(cap|limit)|needs owner/i.test(r)) return `over the ${money0(cap)} limit, owner must approve`;
-  if (/under|within|ok|allowed/i.test(r)) return `under the ${money0(cap)} limit, supplier on file`;
+/* 5 · money out: what the job needs vs the shelf, then every supplier bill the run touched, as a document */
+function refusedWhy(r: string, cap: number, payee: string) {
+  if (/not on file|not the approved payee/i.test(r)) return `payee name doesn't match the approved ${payee}`;
+  if (/run total/i.test(r)) return `would take this job over the owner's ${money2(cap)} limit per job`;
+  if (/over .*(cap|limit)/i.test(r)) return `over the owner's ${money2(cap)} limit per job`;
   return r;
 }
-function StockView({ run, stock, payments, hasBooking }: { run: Run; stock: NonNullable<Detail["stock"]>; payments: Payment[]; hasBooking: boolean }) {
+function StockView({ run, stock, bills, rules, hasBooking }: { run: Run; stock: NonNullable<Detail["stock"]>; bills: Bill[]; rules?: Detail["rules"]; hasBooking: boolean }) {
   const short = stock.filter((s) => s.short > 0);
   const pct = Math.min(100, (run.spent / (run.cap || 50)) * 100);
-  const nothing = hasBooking && !short.length && !run.guard.length;
+  const skipped = run.skipped ?? [];
+  const nothing = hasBooking && !short.length && !run.guard.length && !skipped.length;
+  const bill = (n?: string) => bills.find((b) => b.number === n);
+  const approved = rules?.approvedPayees?.[0] ?? "";
+  let spent = 0;
   return (
     <div className="sm-cols2">
       <section>
@@ -308,33 +317,48 @@ function StockView({ run, stock, payments, hasBooking }: { run: Run; stock: NonN
         <ul className="sm-list" id="stock-list">
           {stock.map((s) => (
             <li key={s.item}>
-              <span className="sm-grow">{s.item}<span className="sm-muted sm-small"> · need {s.needed} {s.unit}, have {s.onHand}</span></span>
+              <span className="sm-grow">{s.item}<span className="sm-muted"> · need {s.needed}, have {s.onHand}</span></span>
               {s.short > 0 ? <span className="sm-tag red">short by {s.short}</span> : <span className="sm-tag">in stock</span>}
             </li>
           ))}
         </ul>
-      </section>
-      <section>
-        <h3 className="sm-h">supplier bills</h3>
-        <p className="sm-small sm-m0">The agent pays the Primitive Wholesale bill under the owner&apos;s {money0(run.cap)} limit per job. It refuses a lookalike payee and any bill over the limit; those need the owner&apos;s OK.</p>
-        <div className="sm-amt"><span className="sm-mono sm-big" id="money-out">{money(run.spent)}</span><span className="sm-muted">paid of the {money0(run.cap)} limit</span></div>
+        <div className="sm-amt sm-gap"><span className="sm-mono sm-big" id="money-out">{money2(run.spent)}</span><span className="sm-muted">paid of the owner&apos;s {money2(run.cap)} limit per job</span></div>
         <div className="sm-meter"><span style={{ width: `${pct}%` }} /></div>
-        <ul className="sm-bills" id="money-bills">
-          {run.guard.map((g, i) => {
-            const rc = g.receipt ?? payments.find((p) => p.invoiceNumber === g.invoice)?.receipt;
-            return (
-              <li key={i} className={g.verdict}>
-                <b>{g.verdict === "refused" ? "refused" : "paid"}</b>
-                <div>
-                  <div>{g.label} · <span className="sm-mono">{money(g.amount)}</span></div>
-                  <div className="sm-muted sm-small">{plainReason(g.reason, run.cap)}{g.invoice ? ` · ${g.invoice}` : ""}{g.verdict === "allowed" && rc ? ` · receipt ${rc}` : ""}</div>
-                </div>
-              </li>
-            );
-          })}
-          {!run.guard.length ? <li className="sm-muted">{nothing ? "No supplier bill needed." : DASH}</li> : null}
-        </ul>
         <Replay run={run} lane="supplies" />
+      </section>
+      <section className="sm-docs" id="money-bills">
+        {run.guard.map((g, i) => {
+          const b = bill(g.invoice);
+          if (g.verdict === "allowed") {
+            spent += g.amount;
+            return (
+              <DocCard key={i} kind="receipt" number={g.receipt ?? b?.receipt ?? g.invoice} status="paid"
+                parties={[{ label: "paid to", lines: [g.label, b?.remitTo] }, { label: "paid by", lines: ["Steep Studio", b?.method] }]}
+                dates={[{ label: "bill", value: g.invoice }, { label: "issued", value: day(b?.issued) }, { label: "paid", value: day(b?.paidAt ?? g.at) }]}
+                lines={b?.lines?.map((l) => ({ item: l.name, qty: l.qty, unit: l.price, amount: l.qty * l.price }))}
+                totals={[{ label: "owner's limit per job", value: run.cap }, { label: "left under limit", value: Math.max(0, run.cap - spent) }, { label: "paid", value: g.amount, strong: true }]}
+                foot={`checked by spend_guard · ${g.reason}`} />
+            );
+          }
+          return (
+            <DocCard key={i} kind="refused" number={g.invoice} status="not paid"
+              parties={[{ label: "payee", lines: [g.label, b?.remitTo] }]}
+              dates={[{ label: "issued", value: day(b?.issued) }, { label: "due", value: day(b?.due) }]}
+              totals={[{ label: "amount", value: g.amount }]}
+              why={refusedWhy(g.reason, run.cap, approved)} foot="refused by spend_guard · $0.00 moved" />
+          );
+        })}
+        {skipped.map((k) => {
+          const b = bill(k.invoice);
+          return (
+            <DocCard key={k.invoice} kind="skipped" number={k.invoice} status="skipped"
+              parties={[{ label: "payee", lines: [k.label || b?.payee, b?.remitTo] }]}
+              dates={[{ label: "issued", value: day(b?.issued) }, { label: "due", value: day(b?.due) }]}
+              totals={[{ label: "amount", value: k.amount || b?.amount || 0 }]}
+              why={k.reason} foot="skipped by agent · no payment attempted · $0.00 moved" />
+          );
+        })}
+        {!run.guard.length && !skipped.length ? <Empty>{nothing ? "No supplier bill needed." : "No supplier bills yet."}</Empty> : null}
       </section>
     </div>
   );
@@ -364,34 +388,18 @@ function StaffingView({ run, s }: { run: Run; s?: Detail["staffing"] }) {
 }
 
 /* 7 · money in: the client invoice, sent then paid */
-function InvoiceView({ run, inv }: { run: Run; inv?: ClientInvoice | null }) {
+function InvoiceView({ run, inv, b }: { run: Run; inv?: ClientInvoice | null; b?: Booking | null }) {
   if (!inv) return <Empty>Not sent yet. The client gets the invoice once the job is booked and staffed.</Empty>;
   return (
-    <div className="sm-cols2">
-      <section>
-        <h3 className="sm-h">client invoice</h3>
-        <div className="sm-amt">
-          <span className="sm-mono sm-big" id="money-in">{money0(inv.total)}</span>
-          <span className={`sm-pill ${inv.status}`} id="invoice-status">{inv.status === "paid" ? "paid ✓" : "sent"}</span>
-        </div>
-        <KV rows={[
-          ["number", <span className="sm-mono" key="i">{inv.id}</span>], ["client", [inv.clientName, inv.company].filter(Boolean).join(" · ")],
-          ["booking", inv.bookingId], ["sent", when(inv.sentAt)], ["paid", inv.paidAt ? when(inv.paidAt) : ""],
-        ]} />
-        <div className="sm-btns"><a className="sm-btn" href={`/pay/${inv.id}`} target="_blank" rel="noreferrer" id="open-pay">open pay page ↗</a></div>
+    <div className="sm-cols2 sm-wide-left">
+      <section id="money-in">
+        <ClientInvoiceCard inv={inv} eventDate={b?.date} />
       </section>
       <section>
-        <h3 className="sm-h">line items</h3>
-        <ul className="sm-list" id="invoice-lines">
-          {inv.lines.map((l, i) => (
-            <li key={i}>
-              <span className="sm-grow">{l.label}{l.qty > 1 ? <span className="sm-muted"> · {money0(l.unit)} × {l.qty}</span> : null}</span>
-              <span className="sm-mono">{money0(l.amount)}</span>
-            </li>
-          ))}
-          <li className="sm-total"><span className="sm-grow">total</span><span className="sm-mono">{money0(inv.total)}</span></li>
-        </ul>
-        <p className="sm-small sm-muted sm-gap">Money in: what the client pays for the event, sent, then paid on the pay page. The {money0(run.cap)} limit only applies to money out.</p>
+        <h3 className="sm-h">money in</h3>
+        <p className="sm-m0">Sent {when(inv.sentAt)}{inv.paidAt ? `, paid by the client ${when(inv.paidAt)}` : ", waiting for the client to pay"}.</p>
+        <p className="sm-muted sm-gap">The owner&apos;s {money2(run.cap)} limit only applies to money out.</p>
+        <div className="sm-btns"><a className="sm-btn" href={`/pay/${inv.id}`} target="_blank" rel="noreferrer" id="open-pay">open pay page ↗</a></div>
       </section>
     </div>
   );
@@ -401,27 +409,30 @@ const CSS = `
 .sm-back{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.74);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);animation:sm-bin .2s ease both}
 .sm-back.out{animation:sm-bout .22s ease both}
 .sm-box{position:relative;display:flex;flex-direction:column;width:min(920px,calc(100vw - 48px));height:min(600px,calc(100vh - 48px));background:#fff;border:1.8px solid #1A1A1A;border-radius:22px;padding:22px 36px 14px;box-sizing:border-box;
-  font-family:var(--font-outfit),system-ui,sans-serif;font-weight:300;letter-spacing:.03em;font-size:14px;line-height:20px;color:#1A1A1A;animation:sm-in .32s ${EASE} both}
+  font-family:var(--font-outfit),system-ui,sans-serif;font-weight:300;letter-spacing:.03em;font-size:15px;line-height:22px;color:#1A1A1A;animation:sm-in .32s ${EASE} both}
 .sm-box.out{animation:sm-out .22s ${EASE} both}
 .sm-box a{color:#1A1A1A}
 .sm-top{flex:none}
 .sm-head{display:flex;align-items:baseline;gap:14px}
 .sm-title{margin:0;font-family:var(--font-gaegu),cursive;font-weight:400;font-size:34px;line-height:40px;letter-spacing:.05em}
 .sm-state{font-family:var(--font-gaegu),cursive;font-size:18px;color:#1A1A1A}
-.sm-state.w-running{color:#6E8F2F}.sm-state.w-failed{color:#B42318}.sm-state.w-waiting{color:#B5B5B5}
-.sm-via{font-size:12px;color:#8A8A8A;flex:1}
-.sm-x{border:none;background:none;font-family:var(--font-gaegu),cursive;font-size:18px;color:#8A8A8A;cursor:pointer}
+.sm-state.w-running{color:#4F6B1F}.sm-state.w-failed{color:#B42318}.sm-state.w-waiting{color:#5C5C57}
+.sm-via{font-size:12px;color:#5C5C57;flex:1}
+.sm-x{border:none;background:none;font-family:var(--font-gaegu),cursive;font-size:18px;color:#5C5C57;cursor:pointer}
 .sm-body{flex:1;min-height:0;overflow:auto;padding:16px 6px 10px 0;animation:sm-fade .18s ease both}
-.sm-muted{color:#8A8A8A}.sm-small{font-size:12.5px;line-height:18px}.sm-m0{margin:0}.sm-gap{margin-top:18px}
+.sm-muted{color:#5C5C57}
+.sm-docs{display:flex;flex-direction:column;gap:14px;min-width:0}
+.sm-cols2.sm-wide-left{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.sm-small{font-size:12.5px;line-height:18px}.sm-m0{margin:0}.sm-gap{margin-top:18px}
 .sm-mono{font-family:var(--font-geist-mono),ui-monospace,monospace;letter-spacing:0}
-.sm-h{margin:0 0 6px;font-family:var(--font-gaegu),cursive;font-weight:400;font-size:21px;line-height:24px;color:#8A8A8A;letter-spacing:.04em}
+.sm-h{margin:0 0 6px;font-family:var(--font-gaegu),cursive;font-weight:400;font-size:21px;line-height:24px;color:#5C5C57;letter-spacing:.04em}
 .sm-cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
-.sm-empty{display:flex;align-items:center;justify-content:center;min-height:160px;border:1.4px dashed #D4D4D4;border-radius:16px;color:#8A8A8A;font-family:var(--font-gaegu),cursive;font-size:21px;line-height:26px;text-align:center;padding:20px}
-.sm-letter{margin:12px 0 0;padding:14px 16px;border:1.6px solid #1A1A1A;border-radius:14px;white-space:pre-line;font-size:13.5px;line-height:20px;overflow-wrap:anywhere}
+.sm-empty{display:flex;align-items:center;justify-content:center;min-height:160px;border:1.4px dashed #D4D4D4;border-radius:16px;color:#5C5C57;font-family:var(--font-gaegu),cursive;font-size:21px;line-height:26px;text-align:center;padding:20px}
+.sm-letter{margin:12px 0 0;padding:14px 16px;border:1.6px solid #1A1A1A;border-radius:14px;white-space:pre-line;font-size:15px;line-height:21px;overflow-wrap:anywhere}
 .sm-h+.sm-letter{margin-top:0}
 .sm-kv{margin:0}
 .sm-kv div{display:flex;gap:14px;padding:7px 0;border-bottom:1px solid #ECECEC}
-.sm-kv dt{width:78px;flex:none;color:#8A8A8A}
+.sm-kv dt{width:78px;flex:none;color:#5C5C57}
 .sm-kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .sm-list{list-style:none;margin:0;padding:0}
 .sm-list li{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid #ECECEC;align-items:baseline}
@@ -429,33 +440,33 @@ const CSS = `
 .sm-grow{flex:1;min-width:0;overflow-wrap:anywhere}
 .sm-time{width:46px;flex:none}
 .sm-total{font-family:var(--font-gaegu),cursive;font-size:21px;border-bottom:none!important}
-.sm-tag{flex:none;font-family:var(--font-gaegu),cursive;font-size:15px;line-height:20px;padding:0 8px;border:1.3px solid #D4D4D4;border-radius:10px;color:#8A8A8A;white-space:nowrap}
+.sm-tag{flex:none;font-family:var(--font-gaegu),cursive;font-size:15px;line-height:20px;padding:0 8px;border:1.3px solid #D4D4D4;border-radius:10px;color:#5C5C57;white-space:nowrap}
 .sm-tag.red{border-color:#B42318;color:#B42318}
 .sm-tick{width:18px;height:18px;flex:none;border-radius:50%;border:1.4px solid #1A1A1A;display:inline-flex;align-items:center;justify-content:center;font-size:11px;align-self:center}
 .sm-tick.on{background:#B9D17E}
-.sm-event{display:flex;align-items:center;gap:16px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #ECECEC;font-size:13px;color:#8A8A8A}
+.sm-event{display:flex;align-items:center;gap:16px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #ECECEC;font-size:15px;color:#5C5C57}
 .sm-event-name{font-family:var(--font-gaegu),cursive;font-size:24px;line-height:28px;color:#1A1A1A;letter-spacing:.04em}
-.sm-ok{margin:0 0 8px;font-family:var(--font-gaegu),cursive;font-size:22px;color:#6E8F2F}
+.sm-ok{margin:0 0 8px;font-family:var(--font-gaegu),cursive;font-size:22px;color:#4F6B1F}
 .sm-amt{display:flex;align-items:center;gap:12px;margin:10px 0 4px}
 .sm-big{font-size:30px;line-height:36px}
 .sm-meter{height:12px;border-radius:6px;border:1.5px solid #1A1A1A;margin:6px 0 8px;overflow:hidden;filter:url(#wob)}
 .sm-meter span{display:block;height:100%;background:#B9D17E}
 .sm-bills{list-style:none;margin:6px 0 0;padding:0}
-.sm-bills li{display:flex;gap:14px;padding:8px 0;border-top:1px solid #ECECEC;font-size:13px;line-height:18px}
+.sm-bills li{display:flex;gap:14px;padding:8px 0;border-top:1px solid #ECECEC;font-size:15px;line-height:21px}
 .sm-bills li>div{min-width:0;overflow-wrap:anywhere}
-.sm-bills b{font-family:var(--font-gaegu),cursive;font-weight:400;font-size:19px;width:62px;flex:none;color:#6E8F2F}
+.sm-bills b{font-family:var(--font-gaegu),cursive;font-weight:400;font-size:19px;width:62px;flex:none;color:#4F6B1F}
 .sm-bills li.refused b{color:#B42318}
 .sm-pill{font-family:var(--font-gaegu),cursive;font-size:18px;border:1.6px solid #1A1A1A;border-radius:12px;padding:0 12px}
 .sm-pill.paid{background:#B9D17E}
-.sm-hand{margin:0 0 8px;font-family:var(--font-gaegu),cursive;font-size:26px;line-height:30px;color:#6E8F2F}
+.sm-hand{margin:0 0 8px;font-family:var(--font-gaegu),cursive;font-size:26px;line-height:30px;color:#4F6B1F}
 .sm-chat{list-style:none;margin:0;padding:0}
-.sm-chat li{padding:8px 12px;margin-bottom:8px;border:1.4px solid #ECECEC;border-radius:12px;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.sm-chat li{padding:8px 12px;margin-bottom:8px;border:1.4px solid #ECECEC;border-radius:12px;font-size:15px;line-height:21px;overflow-wrap:anywhere}
 .sm-chat li.us{border-color:#1A1A1A}
 .sm-chat b{display:block;font-family:var(--font-gaegu),cursive;font-weight:400;font-size:17px}
-.sm-btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px;font-size:13px}
+.sm-btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px;font-size:15px}
 .sm-replay{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:14px}
 .sm-btn{display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:999px;border:1.6px solid #1A1A1A;background:#B9D17E;font-family:var(--font-gaegu),cursive;font-size:19px;color:#1A1A1A;text-decoration:none;letter-spacing:.04em;white-space:nowrap}
-.sm-btn.off{background:#fff;border-color:#D4D4D4;color:#B5B5B5}
+.sm-btn.off{background:#fff;border-color:#B9B7AE;color:#5C5C57}
 .sm-nav{flex:none;display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid #ECECEC}
 .sm-nav>button{border:none;background:none;font-family:var(--font-gaegu),cursive;font-size:20px;color:#1A1A1A;cursor:pointer;letter-spacing:.04em;white-space:nowrap}
 .sm-nav>button:disabled{color:#D4D4D4;cursor:default}
@@ -467,6 +478,6 @@ const CSS = `
 @keyframes sm-bin{from{opacity:0}to{opacity:1}}
 @keyframes sm-bout{from{opacity:1}to{opacity:0}}
 @keyframes sm-fade{from{opacity:0}to{opacity:1}}
-@media (max-width:760px){.sm-cols2{grid-template-columns:minmax(0,1fr);gap:20px}.sm-box{padding:18px 20px 12px}}
+@media (max-width:760px){.sm-cols2,.sm-cols2.sm-wide-left{grid-template-columns:minmax(0,1fr);gap:20px}.sm-box{padding:18px 20px 12px}}
 @media (prefers-reduced-motion: reduce){.sm-box,.sm-back,.sm-body{animation:none!important}}
 `;

@@ -36,6 +36,7 @@ const ICONS: React.ReactNode[] = [
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 const lower = (s?: string) => (s ?? "").toLowerCase();
+const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase().replace(/\s/g, "");
 const who = (r: { clientName?: string; company?: string; subject?: string; threadId: string }) =>
   lower([r.clientName, r.company].filter(Boolean).join(" · ") || r.subject || r.threadId);
 
@@ -167,15 +168,16 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
   const msgs = threadMessages(run, detail.invoice);
   const last = msgs[msgs.length - 1];
   const refused = run.guard.filter((g) => g.verdict === "refused").length;
+  const skipped = run.skipped?.length ?? 0;
   const stockState = run.steps[5]?.state ?? "waiting";
   const showChip = stockState !== "waiting" || run.guard.length > 0;
-  const chipText = stockState === "done" && !run.guard.length
+  const chipText = stockState === "done" && !run.guard.length && !skipped
     ? "money out · everything in stock, nothing bought"
     : `money out ${money(run.spent)} of $${run.cap} limit · `;
   const activity = detail.activity ?? [];
 
   return (
-    <div className="hm-fade">
+    <div className="hm-fade hm-paneroot">
       <div className="hm-title">
         <h1 className="hm-h1" id="run-title">{who(run)}</h1>
         <span className={`hm-step s-${run.status.replace(/ /g, "-")}`} id="run-status">
@@ -203,22 +205,28 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
       <Board threadId={run.threadId} states={states} done={done} onOpen={open} replays={run.replays}
         chip={showChip ? (
           <button className="hm-chip" id="money-chip" onClick={(e) => open(5, e.currentTarget)}>
-            {chipText}{chipText.endsWith(" · ") ? <span className={refused ? "red" : ""}>{refused} refused</span> : null}
+            {chipText}{chipText.endsWith(" · ") ? <><span className={refused ? "red" : ""}>{refused} refused</span>{skipped ? ` · ${skipped} skipped` : null}</> : null}
           </button>
         ) : null} />
 
-      <section className="hm-sec">
-        <h2 className="hm-h3">activity</h2>
+      <section className="hm-sec hm-logsec">
+        <div className="hm-loghead">
+          <h2 className="hm-h3">activity</h2>
+          {run.traceUrl ? <a href={run.traceUrl} target="_blank" rel="noreferrer" id="log-trace">open full trace ↗</a> : null}
+        </div>
         <HandRule width={968} seed={3.4} />
-        <ul className="hm-act" id="run-activity">
-          {activity.map((a) => (
-            <li key={a.at + a.text} className="hm-in">
-              <span className="hm-act-src">{lower(a.source)}</span>
-              <span className="hm-act-t">{a.text}</span>
-            </li>
-          ))}
-          {!activity.length ? <li className="hm-muted">{DASH}</li> : null}
-        </ul>
+        <div className="hm-logwrap">
+          <ul className="hm-log" id="run-activity">
+            {activity.map((a, i) => (
+              <li key={a.at + i} className={`hm-in${a.tone ? ` t-${a.tone}` : ""}`}>
+                <span className="hm-mono hm-log-at">{clock(a.at)}</span>
+                <span className="hm-log-k">{lower(a.source)}</span>
+                <span className="hm-log-t">{a.text}</span>
+              </li>
+            ))}
+            {!activity.length ? <li className="hm-muted">{DASH}</li> : null}
+          </ul>
+        </div>
       </section>
 
       {modal ? <StationModal step={modal.step} origin={modal.origin} detail={detail} onClose={() => setModal(null)} /> : null}
@@ -332,9 +340,9 @@ function Board({ threadId, states, done, onOpen, chip, replays }: {
 
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 const CSS = `
-.hm{--ink:#1A1A1A;--hair:#ECECEC;--soft:#B9D17E;--matcha:#6E8F2F;--red:#B42318;--grey:#8A8A8A;--hand:var(--font-gaegu),cursive;
+.hm{--ink:#1A1A1A;--hair:#ECECEC;--soft:#B9D17E;--matcha:#4F6B1F;--red:#B42318;--grey:#5C5C57;--line:#B9B7AE;--hand:var(--font-gaegu),cursive;
   position:relative;height:100vh;min-height:760px;overflow:hidden;background:#FFFFFF;color:var(--ink);
-  font-family:var(--font-outfit),system-ui,sans-serif;font-weight:300;letter-spacing:.03em;font-size:14px}
+  font-family:var(--font-outfit),system-ui,sans-serif;font-weight:300;letter-spacing:.03em;font-size:15px}
 .hm *{box-sizing:border-box}
 .hm a{color:var(--ink)}
 .hm-mono{font-family:var(--font-geist-mono),ui-monospace,Menlo,monospace;letter-spacing:0}
@@ -360,7 +368,7 @@ const CSS = `
 .hm-row.sel{background:#F6F9EE}
 .hm-bar{position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:2px;background:var(--soft);border:1px solid var(--ink)}
 .hm-row-name{display:block;font-family:var(--hand);font-size:22px;letter-spacing:.03em;line-height:24px;overflow-wrap:anywhere}
-.hm-row-sub{font-size:13px;line-height:18px;color:var(--grey);margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.hm-row-sub{font-size:15px;line-height:20px;color:var(--grey);margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .hm-row-foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
 .hm-dots{display:flex;gap:4px}
 .hm-d{width:9px;height:9px;border-radius:50%;border:1.3px solid var(--ink);background:#fff}
@@ -369,43 +377,44 @@ const CSS = `
 .hm-d.failed{border-color:var(--red);box-shadow:0 0 0 1.5px var(--red)}
 .hm-st{font-family:var(--hand);font-size:17px;display:flex;align-items:center;color:var(--grey)}
 .hm-st.s-running{color:var(--matcha)}.hm-st.s-stopped{color:var(--red)}.hm-st.s-done{color:var(--ink)}
-.hm-empty{color:var(--grey);font-size:14px;padding:14px 0}
-.hm-pane{min-width:0;min-height:0;overflow:hidden;padding-left:28px}
+.hm-empty{color:var(--grey);font-size:15px;padding:14px 0}
+.hm-pane{min-width:0;min-height:0;overflow-y:auto;padding-left:28px;display:flex;flex-direction:column}
+.hm-paneroot{flex:1 0 auto;display:flex;flex-direction:column;padding-bottom:16px}
 .hm-fade{animation:hm-fade .2s ease both}
 .hm-title{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
 .hm-h1{margin:-4px 0 0;font-family:var(--hand);font-weight:400;font-size:36px;line-height:40px;letter-spacing:.05em;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .hm-step{font-family:var(--hand);font-size:20px;color:var(--grey);white-space:nowrap}
 .hm-step.s-running{color:var(--matcha)}.hm-step.s-stopped{color:var(--red)}.hm-step.s-done{color:var(--ink)}
-.hm-subject{font-size:13px;line-height:18px;color:var(--grey);margin:2px 0 6px;overflow-wrap:anywhere}
+.hm-subject{font-size:15px;line-height:20px;color:var(--grey);margin:2px 0 6px;overflow-wrap:anywhere}
 .hm-subject a{color:var(--grey)}
-.hm-hint{color:#B5B5B5}
+.hm-hint{color:var(--grey)}
 .hm-bubbles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:14px}
 .hm-bub-l{font-family:var(--hand);font-size:18px;color:var(--grey)}
-.hm-bub-b{margin-top:4px;padding:10px 14px;border:1.6px solid var(--ink);border-radius:14px;font-size:13px;line-height:19px;min-height:70px;max-height:84px;overflow:hidden}
+.hm-bub-b{margin-top:4px;padding:10px 14px;border:1.6px solid var(--ink);border-radius:14px;font-size:15px;line-height:19px;min-height:70px;max-height:84px;overflow:hidden}
 .hm-clamp{max-height:82px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .hm-fit{position:relative;width:100%;margin-top:18px}
 .hm-board{position:absolute;left:0;top:0;width:${BOARD_W}px;height:${BOARD_H}px;transform-origin:0 0}
 .hm-svg{position:absolute;left:0;top:0;overflow:visible;fill:none;stroke-linecap:round}
-.hm-dots-path{stroke:#D4D4D4;stroke-width:2;stroke-dasharray:2 7}
+.hm-dots-path{stroke:var(--line);stroke-width:2;stroke-dasharray:2 7}
 .hm-ink{stroke:var(--ink);stroke-width:2.2}
 .hm-trav{position:absolute;left:0;top:0;width:16px;height:16px;border-radius:50%;background:var(--matcha);border:3px solid #fff;box-shadow:0 0 0 1.5px var(--matcha);offset-rotate:0deg;z-index:2}
-.hm-divider{position:absolute;left:259px;top:0;height:330px;border-left:1px dashed var(--grey);opacity:.4}
-.hm-stn{position:absolute;padding:0;cursor:pointer;width:56px;height:56px;border-radius:50%;border:1.8px solid var(--ink);background:#fff;color:#B5B5B5;display:flex;align-items:center;justify-content:center;z-index:1;filter:url(#wob);transition:background .45s ${EASE},color .45s ${EASE},transform .45s ${EASE}}
+.hm-divider{position:absolute;left:259px;top:0;height:330px;border-left:1px dashed var(--line)}
+.hm-stn{position:absolute;padding:0;cursor:pointer;width:56px;height:56px;border-radius:50%;border:1.8px solid var(--line);background:#fff;color:var(--ink);display:flex;align-items:center;justify-content:center;z-index:1;filter:url(#wob);transition:background .45s ${EASE},color .45s ${EASE},transform .45s ${EASE}}
 .hm-stn svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .hm-stn:hover{transform:scale(1.06)}
 .hm-stn:focus-visible{outline:2px solid var(--matcha);outline-offset:3px}
-.hm-stn.running{color:var(--ink);transform:scale(1.1)}
-.hm-stn.done{background:var(--soft);color:var(--ink)}
+.hm-stn.running{color:var(--ink);border-color:var(--ink);transform:scale(1.1)}
+.hm-stn.done{background:var(--soft);color:var(--ink);border-color:var(--ink)}
 .hm-stn.failed{border-color:var(--red);color:var(--red)}
 .hm-ring{position:absolute;width:68px;height:68px;border-radius:50%;border:1.5px solid var(--matcha);opacity:0}
 .hm-ring.running{animation:hm-ripple 1.6s ${EASE} infinite}
 .hm-lb{position:absolute;width:140px;text-align:center}
-.hm-lb-name{font-family:var(--hand);font-size:24px;line-height:24px;letter-spacing:.04em;color:#B5B5B5;transition:color .4s}
+.hm-lb-name{font-family:var(--hand);font-size:24px;line-height:24px;letter-spacing:.04em;color:var(--ink);transition:color .4s}
 .hm-lb.running .hm-lb-name,.hm-lb.done .hm-lb-name,.hm-lb.failed .hm-lb-name{color:var(--ink)}
 .hm-lb-via{font-size:12px;color:var(--grey);margin-top:4px}
 .hm-word{position:relative;height:18px;margin-top:2px;font-family:var(--hand);font-size:16px}
 .hm-word span{position:absolute;inset:0;transition:opacity .4s ${EASE}}
-.w-waiting{color:#B5B5B5}.w-running{color:var(--matcha)}.w-done{color:var(--ink)}.w-failed{color:var(--red)}
+.w-waiting{color:var(--grey)}.w-running{color:var(--matcha)}.w-done{color:var(--ink)}.w-failed{color:var(--red)}
 .hm-cup{position:absolute!important;left:777px;top:82px}
 .hm-badge{position:absolute;z-index:3;width:22px;height:22px;border-radius:50%;background:#fff;border:1.5px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:9px;text-decoration:none;color:var(--ink);padding-left:2px;transition:transform .2s,background .2s}
 .hm-badge:hover{transform:scale(1.15);background:var(--soft)}
@@ -416,7 +425,7 @@ const CSS = `
 .hm-av{width:26px;height:26px;border-radius:50%;border:1.4px solid var(--ink);background:#fff;display:inline-flex;align-items:center;justify-content:center;font-family:var(--hand);font-size:16px}
 .hm-av.studio{background:var(--soft);margin-left:-7px}
 .hm-strip-l{font-family:var(--hand);font-size:19px;letter-spacing:.04em;white-space:nowrap}
-.hm-strip-t{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.hm-strip-t{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:15px;line-height:20px;overflow-wrap:anywhere}
 .hm-strip-go{font-family:var(--hand);font-size:17px;color:var(--grey);white-space:nowrap}
 .hm-chip-wrap{position:absolute;width:340px;display:flex;justify-content:center}
 .hm-chip{font-family:var(--hand);font-size:17px;letter-spacing:.03em;color:var(--ink);background:#fff;border:1.6px solid var(--ink);border-radius:12px;padding:3px 12px;line-height:20px;text-align:center;cursor:pointer;transition:background .2s}
@@ -425,10 +434,18 @@ const CSS = `
 .hm-sections{display:flex;gap:36px;margin-top:10px;align-items:flex-start}
 .hm-sec{min-width:0;margin-top:6px}
 .hm-h3{margin:0 0 4px;font-family:var(--hand);font-weight:400;font-size:26px;letter-spacing:.04em}
-.hm-act{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:36px}
-.hm-act li{display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--hair);font-size:13px}
-.hm-act-src{width:96px;flex:none;line-height:18px;overflow-wrap:anywhere;color:var(--grey)}
-.hm-act-t{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:18px}
+.hm-logsec{flex:1 1 0;display:flex;flex-direction:column;margin-top:14px}
+.hm-loghead{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+.hm-loghead a{font-family:var(--hand);font-size:18px;color:var(--ink)}
+.hm-logwrap{position:relative;flex:1 1 0;min-height:240px;display:flex;flex-direction:column}
+.hm-logwrap::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;background:linear-gradient(rgba(255,255,255,0),#fff);pointer-events:none}
+.hm-log{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;list-style:none;margin:6px 0 0;padding:0 0 28px}
+.hm-log li{display:flex;gap:14px;padding:8px 0;border-top:1px solid var(--hair);font-size:15px;line-height:21px;align-items:baseline}
+.hm-log-at{flex:none;width:64px;font-size:13px;color:var(--grey)}
+.hm-log-k{flex:none;width:104px;font-family:var(--hand);font-size:19px;line-height:21px;color:var(--ink)}
+.hm-log-t{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+.hm-log li.t-refused .hm-log-t,.hm-log li.t-refused .hm-log-k{color:var(--red)}
+.hm-log li.t-paid .hm-log-t,.hm-log li.t-paid .hm-log-k{color:var(--matcha)}
 .hm-in{animation:hm-slide .45s ${EASE} both}
 .hm-amt{display:flex;align-items:baseline;gap:8px;margin-top:2px}
 .hm-amt .hm-mono{font-size:26px}

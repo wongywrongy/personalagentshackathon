@@ -191,6 +191,7 @@ export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
   { key: "staffing", label: "Staffing", via: "Notte · Smol Teams" },
   { key: "invoice", label: "Money in", via: "client invoice" },
 ];
+export type LogRow = { at: string; kind: string; text: string; tone?: "paid" | "refused" | "skipped" };
 export type GuardVerdict = { label: string; verdict: "allowed" | "refused"; reason: string; amount: number; at: string; invoice?: string; receipt?: string };
 export type RunStatus = "queued" | "running" | "waiting on form" | "waiting on payment" | "stopped" | "done";
 /** One client thread: keyed by threadId (the inbound email id). */
@@ -216,6 +217,10 @@ export type Run = {
   smol?: { machineId?: string; image?: string; network?: string; ttl?: number | string; keys?: string };
   model?: string;
   guard: GuardVerdict[];
+  /** open bills the agent chose not to pay, each with its own reason (no payment attempted, no guard call) */
+  skipped?: { invoice: string; label: string; amount: number; reason: string; at: string }[];
+  /** the activity log: one row per decision, money event and outcome */
+  log?: LogRow[];
   email: { theirs?: string; receivedAt?: string; ourReply?: string; formUrl?: string; answers?: Record<string, string | boolean>; invoiceEmail?: string };
 };
 export type RunSummary = Pick<Run, "threadId" | "clientName" | "company" | "subject" | "status" | "stoppedReason" | "updatedAt" | "startedAt"> & {

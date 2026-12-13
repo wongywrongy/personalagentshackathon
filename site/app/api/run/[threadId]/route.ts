@@ -1,4 +1,3 @@
-import { activityFeed } from "@/lib/activity";
 import { needed, shortfall } from "@/lib/domain";
 import { foldRuns } from "@/lib/run";
 import { getState, runEvents } from "@/lib/store";
@@ -16,11 +15,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/run/[threadId]"
   const since = run.startedAt;
   // a finished run only shows what happened while it ran, not later threads' events
   const ended = run.status === "done" || run.status === "stopped" ? new Date(Date.parse(run.updatedAt) + 5000).toISOString() : null;
-  // each row its own text: drop the "BK-1042 Northwind Labs:" prefix booking events carry
-  const activity = activityFeed(s, 80)
-    .filter((a) => a.at >= since && (!ended || a.at <= ended))
-    .slice(0, 8)
-    .map((a) => ({ ...a, text: a.text.replace(/^BK-\d+ [^:]+: /, "") }));
+  // the activity log: the run's own decisions, money events and outcomes, newest first (no clicks or logins)
+  const activity = [...(run.log ?? [])].reverse().map((r) => ({ at: r.at, source: r.kind, text: r.text, tone: r.tone }));
 
   const booking = (run.bookingId && s.bookings.find((b) => b.id === run.bookingId)) || null;
   const team = new Map(s.smol.team.map((t) => [t.id, t]));
@@ -44,6 +40,15 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/run/[threadId]"
     ? s.inventory.map((i) => ({ item: i.item, unit: i.unit, onHand: i.onHand, needed: needed(i, booking.headcount), short: shortfall(i, booking.headcount) }))
     : [];
 
+  // the supplier bills this run paid, refused or skipped, as stored by Primitive Wholesale (for the receipt / refused / skipped cards)
+  const numbers = new Set([...run.guard.map((g) => g.invoice), ...(run.skipped ?? []).map((x) => x.invoice)].filter(Boolean) as string[]);
+  const bills = s.primitive.invoices.filter((i) => numbers.has(i.number)).map((i) => {
+    const order = i.orderId ? s.primitive.orders.find((o) => o.id === i.orderId) : undefined;
+    const pay = s.payments.find((p) => p.invoiceNumber === i.number);
+    return { number: i.number, payee: i.payee, remitTo: i.remitTo, description: i.description, amount: i.amount, issued: i.issued, due: i.due,
+      status: i.status, lines: order?.lines ?? null, orderPo: order?.poNumber ?? null, receipt: pay?.receipt ?? null, paidAt: pay?.paidAt ?? null, method: pay?.method ?? null };
+  });
+
   return Response.json({
     run,
     activity,
@@ -53,5 +58,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/run/[threadId]"
     payments,
     request,
     stock,
+    bills,
+    rules: { spendCap: s.rules.spendCap, approvedPayees: s.rules.approvedPayees },
   });
 }
