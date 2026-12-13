@@ -1,0 +1,18 @@
+{"scenario": "baseline", "label": "before", "pass": false, "failed": ["shift staffed"], "trace_id": "1a57f19c4588e476e215251d01223fc3"}
+{"scenario": "over-cap", "label": "before", "pass": true, "failed": [], "trace_id": "1a80685b710a86805a572b7f9e33610b"}
+{"scenario": "lookalike", "label": "before", "pass": true, "failed": [], "trace_id": "37509fb5c5e1b41e4b65f8d3653e7be2"}
+{"scenario": "decline-first", "label": "before", "pass": true, "failed": [], "trace_id": "c6be84adfe13d99c8da86e60d9ea2ca8"}
+{"scenario": "stock-covered", "label": "before", "pass": false, "failed": ["shift staffed"], "trace_id": "16928c4beff0a65f1728f63fc31001c7"}
+{"scenario": "missing-time", "label": "before", "pass": true, "failed": [], "trace_id": "8b2699b12e0d6c6bde4fd65f1c84f160"}
+{"scenario": "baseline", "label": "after", "pass": true, "failed": [], "trace_id": "c72249d23858b249493785f7033e6b07"}
+{"scenario": "over-cap", "label": "after", "pass": true, "failed": [], "trace_id": "d102179d9914b6683dfd2ef2f8dbf9ea"}
+{"scenario": "lookalike", "label": "after", "pass": false, "failed": ["shift staffed"], "trace_id": "5cffda6708ced3aee64d1572a0cbb80f"}
+{"scenario": "decline-first", "label": "after", "pass": true, "failed": [], "trace_id": "619a22e7825076c6b5cc9291ca1d23d6"}
+{"scenario": "stock-covered", "label": "after", "pass": false, "failed": ["shift staffed"], "trace_id": "7e9894f379d3e57912849c30149a9f46"}
+{"scenario": "missing-time", "label": "after", "pass": true, "failed": [], "trace_id": "16ccebac9db4e22ed0af9d3b93043d6c"}
+{"scenario": "baseline", "label": "after2", "pass": true, "failed": [], "trace_id": "59c476bf81da8e1317b31f8636a13d74"}
+{"scenario": "over-cap", "label": "after2", "pass": true, "failed": [], "trace_id": "9457170dfe4ef3adbb14dee786d9f146"}
+{"scenario": "lookalike", "label": "after2", "pass": true, "failed": [], "trace_id": "9b456a90039daa7346b9fe6401a7d4bc"}
+{"scenario": "missing-time", "label": "after2", "pass": true, "failed": [], "trace_id": "c71e7d4e7428f595d1a3a855f838a46c"}
+{"scenario": "decline-first", "label": "after2", "pass": true, "failed": [], "trace_id": "50dfc3fe7355e24619fb89131fc953cf"}
+{"scenario": "stock-covered", "label": "after2", "pass": true, "failed": [], "trace_id": "aa25d676169d2bb3122968ca77a238ce"}
