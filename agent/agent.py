@@ -54,6 +54,7 @@ LOGINS = {
 
 LANE = threading.local()  # each lane has its own Notte browser session: LANE.s
 PAID = []  # payments made this run, for the summary
+TRIED = set()  # invoice numbers that went through pay_invoice this run
 FACTS = {}  # what the booking lane learned, handed to the parallel lanes
 
 
@@ -281,6 +282,7 @@ def list_invoices() -> list:
 @observe(name="pay_invoice", type="tool")
 def pay_invoice(invoice_number: str) -> dict:
     """Reads payee and amount from the invoice itself, runs spend_guard, and pays only if allowed."""
+    TRIED.add(invoice_number)
     goto("/primitive/invoices")
     row = js(f"""(() => {{ const tr = document.querySelector('#invoice-{invoice_number}');
         return tr && {{payee: tr.dataset.payee, amount: +tr.dataset.amount, status: tr.dataset.status,
@@ -474,7 +476,13 @@ def run_lane(name: str, brief: str) -> str:
             with NotteClient().Session(open_viewer=False) as session:
                 LANE.s, LANE.name = session, name
                 print(f"[{name}] notte session {session.session_id}")
-                return tool_loop(name, job, specs, brief)
+                report = tool_loop(name, job, specs, brief)
+                if name == "supplies":  # backstop: every open bill goes through spend_guard, even if the model stopped early
+                    for inv in list_invoices():
+                        if inv["status"] == "Open" and inv["number"] not in TRIED:
+                            r = pay_invoice(inv["number"])
+                            report += f"\n{inv['number']} ({inv['payee']}, ${inv['amount']:.2f}): " + ("paid" if r.get("paid") else f"refused, {r.get('reason')}")
+                return report
         finally:  # post the replay even when the lane failed
             if session is not None:
                 post_replay(name, session)
