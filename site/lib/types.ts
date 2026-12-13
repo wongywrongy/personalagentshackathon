@@ -187,7 +187,7 @@ export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
   { key: "form_submitted", label: "Form back", via: "Client" },
   { key: "booking", label: "Booking", via: "Notte · Trace HQ" },
   { key: "itinerary", label: "Itinerary", via: "OpenAI" },
-  { key: "supplies", label: "Buy supplies", via: "spend_guard · ≤ $50" },
+  { key: "supplies", label: "Check stock", via: "top-up ≤ $50" },
   { key: "staffing", label: "Staffing", via: "Notte · Smol Teams" },
   { key: "invoice", label: "Invoice", via: "client pays" },
 ];
@@ -216,7 +216,7 @@ export type Run = {
   smol?: { machineId?: string; image?: string; network?: string; ttl?: number | string; keys?: string };
   model?: string;
   guard: GuardVerdict[];
-  email: { theirs?: string; ourReply?: string; formUrl?: string; answers?: Record<string, string | boolean>; invoiceEmail?: string };
+  email: { theirs?: string; receivedAt?: string; ourReply?: string; formUrl?: string; answers?: Record<string, string | boolean>; invoiceEmail?: string };
 };
 export type RunSummary = Pick<Run, "threadId" | "clientName" | "company" | "subject" | "status" | "stoppedReason" | "updatedAt" | "startedAt"> & {
   doneSteps: number;

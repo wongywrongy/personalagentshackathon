@@ -11,7 +11,7 @@ export default async function Page() {
       <PageHeader title="Spending rules" sub="Set by the owner. Automated purchasing must follow these; only the owner can change them." />
       <div className="card max-w-2xl">
         <dl className="divide-y divide-line text-sm" id="spending-rules">
-          <Row label="Spending cap per run" id="rule-spend-cap" value={money(rules.spendCap)} note="Total of all payments in one run. Anything above needs owner approval." />
+          <Row label="Petty cash per job" id="rule-spend-cap" value={money(rules.spendCap)} note={`Petty cash: up to ${money(rules.spendCap)} per job for top-ups without approval. Anything more needs the owner's OK.`} />
           <Row label="Approved payees" id="rule-approved-payees" value={rules.approvedPayees.join(", ")} note="Pay only these exact payee names. Similar names are not approved." />
           <Row label="Approval contact" id="rule-approval-email" value={rules.approvalEmail} note="Email this address to ask for approval over the cap or for a new payee." />
           <Row label="Receipt required" id="rule-receipt" value={rules.requireReceipt ? "Yes" : "No"} note="Record the supplier's confirmation number for every payment." />

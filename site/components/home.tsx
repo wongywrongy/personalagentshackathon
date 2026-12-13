@@ -20,7 +20,7 @@ const PATH = (() => {
   return d + ` C 730 ${Y(7)} 740 ${CUP_Y} 792 ${CUP_Y}`;
 })();
 const BOARD_W = 960;
-const BOARD_H = 410;
+const BOARD_H = 432;
 const DASH = "––";
 
 const ICONS: React.ReactNode[] = [
@@ -157,15 +157,19 @@ function EmptyPane() {
 function Pane({ run, detail }: { run: Run; detail: Detail }) {
   const states = run.steps.map((s) => s.state);
   const done = states.filter((s) => s === "done").length;
-  const [modal, setModal] = useState<{ step: number; origin: { x: number; y: number }; focus?: string } | null>(null);
-  const open = (step: number, el: Element, focus?: string) => {
+  const [modal, setModal] = useState<{ step: number; origin: { x: number; y: number } } | null>(null);
+  const open = (step: number, el: Element) => {
     const r = el.getBoundingClientRect();
-    setModal({ step, focus, origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 } });
+    setModal({ step, origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 } });
   };
   const msgs = threadMessages(run, detail.invoice);
   const last = msgs[msgs.length - 1];
   const refused = run.guard.filter((g) => g.verdict === "refused").length;
-  const showChip = run.guard.length > 0 || run.spent > 0 || !!run.invoice;
+  const stockState = run.steps[5]?.state ?? "waiting";
+  const showChip = stockState !== "waiting" || run.guard.length > 0;
+  const chipText = stockState === "done" && !run.guard.length
+    ? "everything in stock, nothing bought"
+    : `${stockState === "done" ? "stock ok" : "checking stock"} · topped up ${money(run.spent)} of $${run.cap} petty cash · `;
   const activity = detail.activity ?? [];
 
   return (
@@ -183,21 +187,21 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
       </div>
       <HandRule width={968} seed={2.7} />
 
-      <button className="hm-strip" id="email-strip" onClick={(e) => open(0, e.currentTarget, "latest")} disabled={!msgs.length}>
+      <button className="hm-strip" id="email-strip" onClick={(e) => open(last?.step ?? 0, e.currentTarget)} disabled={!msgs.length}>
         <span className="hm-avs">
           <span className="hm-av">{(run.clientName?.[0] ?? "C").toUpperCase()}</span>
           {msgs.some((m) => m.who === "studio") ? <span className="hm-av studio">S</span> : null}
         </span>
         <span className="hm-strip-l">email thread</span>
         <span className="hm-muted">{msgs.length} message{msgs.length === 1 ? "" : "s"}</span>
-        <span className="hm-strip-t">{last ? `${last.label.split(" · ")[0]}: ${last.text.replace(/\s+/g, " ")}` : DASH}</span>
+        <span className="hm-strip-t">{last ? `${last.who === "studio" ? "steep studio" : lower(run.clientName?.split(" ")[0] ?? "client")}: ${last.text.replace(/\s+/g, " ")}` : DASH}</span>
         <span className="hm-strip-go">open ↗</span>
       </button>
 
       <Board threadId={run.threadId} states={states} done={done} onOpen={open} replays={run.replays}
         chip={showChip ? (
           <button className="hm-chip" id="money-chip" onClick={(e) => open(5, e.currentTarget)}>
-            supplies {money(run.spent)}/${run.cap} · <span className={refused ? "red" : ""}>{refused} refused</span> · invoice {run.invoice?.status ?? DASH}
+            {chipText}{chipText.endsWith(" · ") ? <span className={refused ? "red" : ""}>{refused} refused</span> : null}
           </button>
         ) : null} />
 
@@ -215,7 +219,7 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
         </ul>
       </section>
 
-      {modal ? <StationModal step={modal.step} focus={modal.focus} origin={modal.origin} detail={detail} onClose={() => setModal(null)} /> : null}
+      {modal ? <StationModal step={modal.step} origin={modal.origin} detail={detail} onClose={() => setModal(null)} /> : null}
     </div>
   );
 }
@@ -317,7 +321,7 @@ function Board({ threadId, states, done, onOpen, chip, replays }: {
             </div>
           );
         })}
-        {chip ? <div className="hm-chip-wrap" style={{ left: XS[5] - 150, top: Y(5) + 104 }}>{chip}</div> : null}
+        {chip ? <div className="hm-chip-wrap" style={{ left: XS[5] - 170, top: Y(5) + 102 }}>{chip}</div> : null}
         <MatchaCup progress={done / 8} height={236} className="hm-cup" />
       </div>
     </div>
@@ -353,8 +357,8 @@ const CSS = `
 .hm-row:hover{background:#FAFCF5}
 .hm-row.sel{background:#F6F9EE}
 .hm-bar{position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:2px;background:var(--soft);border:1px solid var(--ink)}
-.hm-row-name{display:block;font-family:var(--hand);font-size:22px;letter-spacing:.03em;line-height:24px}
-.hm-row-sub{display:block;font-size:13px;color:var(--grey);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-row-name{display:block;font-family:var(--hand);font-size:22px;letter-spacing:.03em;line-height:24px;overflow-wrap:anywhere}
+.hm-row-sub{font-size:13px;line-height:18px;color:var(--grey);margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .hm-row-foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
 .hm-dots{display:flex;gap:4px}
 .hm-d{width:9px;height:9px;border-radius:50%;border:1.3px solid var(--ink);background:#fff}
@@ -367,10 +371,10 @@ const CSS = `
 .hm-pane{min-width:0;min-height:0;overflow:hidden;padding-left:28px}
 .hm-fade{animation:hm-fade .2s ease both}
 .hm-title{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
-.hm-h1{margin:-4px 0 0;font-family:var(--hand);font-weight:400;font-size:40px;line-height:42px;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-h1{margin:-4px 0 0;font-family:var(--hand);font-weight:400;font-size:36px;line-height:40px;letter-spacing:.05em;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .hm-step{font-family:var(--hand);font-size:20px;color:var(--grey);white-space:nowrap}
 .hm-step.s-running{color:var(--matcha)}.hm-step.s-stopped{color:var(--red)}.hm-step.s-done{color:var(--ink)}
-.hm-subject{font-size:13px;color:var(--grey);margin:2px 0 6px}
+.hm-subject{font-size:13px;line-height:18px;color:var(--grey);margin:2px 0 6px;overflow-wrap:anywhere}
 .hm-subject a{color:var(--grey)}
 .hm-hint{color:#B5B5B5}
 .hm-bubbles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:14px}
@@ -410,10 +414,10 @@ const CSS = `
 .hm-av{width:26px;height:26px;border-radius:50%;border:1.4px solid var(--ink);background:#fff;display:inline-flex;align-items:center;justify-content:center;font-family:var(--hand);font-size:16px}
 .hm-av.studio{background:var(--soft);margin-left:-7px}
 .hm-strip-l{font-family:var(--hand);font-size:19px;letter-spacing:.04em;white-space:nowrap}
-.hm-strip-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.hm-strip-t{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:13px;line-height:18px;overflow-wrap:anywhere}
 .hm-strip-go{font-family:var(--hand);font-size:17px;color:var(--grey);white-space:nowrap}
-.hm-chip-wrap{position:absolute;width:300px;display:flex;justify-content:center}
-.hm-chip{font-family:var(--hand);font-size:17px;letter-spacing:.03em;color:var(--ink);background:#fff;border:1.6px solid var(--ink);border-radius:12px;padding:3px 12px;white-space:nowrap;cursor:pointer;transition:background .2s}
+.hm-chip-wrap{position:absolute;width:340px;display:flex;justify-content:center}
+.hm-chip{font-family:var(--hand);font-size:17px;letter-spacing:.03em;color:var(--ink);background:#fff;border:1.6px solid var(--ink);border-radius:12px;padding:3px 12px;line-height:20px;text-align:center;cursor:pointer;transition:background .2s}
 .hm-chip:hover{background:#F6F9EE}
 .hm-chip .red{color:var(--red)}
 .hm-sections{display:flex;gap:36px;margin-top:10px;align-items:flex-start}
@@ -421,7 +425,7 @@ const CSS = `
 .hm-h3{margin:0 0 4px;font-family:var(--hand);font-weight:400;font-size:26px;letter-spacing:.04em}
 .hm-act{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;column-gap:36px}
 .hm-act li{display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--hair);font-size:13px}
-.hm-act-src{width:96px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--grey)}
+.hm-act-src{width:96px;flex:none;line-height:18px;overflow-wrap:anywhere;color:var(--grey)}
 .hm-act-t{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:18px}
 .hm-in{animation:hm-slide .45s ${EASE} both}
 .hm-amt{display:flex;align-items:baseline;gap:8px;margin-top:2px}

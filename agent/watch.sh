@@ -41,7 +41,7 @@ while true; do
   for row in $(echo "$NEW" | jq -r '.[] | @base64'); do
     E=$(echo "$row" | base64 --decode)
     post "$(echo "$E" | jq -c '{threadId:.id, status:"queued", clientName:((.from_name // "") | if . == "" then null else . end),
-      subject:.subject, email:{theirs:(.body_text // "")}}')"
+      subject:.subject, email:{theirs:(.body_text // ""), receivedAt:.received_at}}')"
   done
 
   # Then run them one at a time, oldest first.

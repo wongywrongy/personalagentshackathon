@@ -102,7 +102,7 @@ export default async function Page() {
           <section className="card p-5 text-sm">
             <div className="card-title mb-3">Guardrails</div>
             <dl className="grid grid-cols-[110px_1fr] gap-y-2">
-              <dt className="text-muted">Spending cap</dt><dd className="font-medium">{money(s.rules.spendCap)} per run</dd>
+              <dt className="text-muted">Petty cash</dt><dd className="font-medium">up to {money(s.rules.spendCap)} per job for top-ups without approval</dd>
               <dt className="text-muted">Payee</dt><dd className="font-medium">{s.rules.approvedPayees.join(", ")}</dd>
               <dt className="text-muted">Over cap</dt><dd>Ask {s.rules.approvalEmail}</dd>
             </dl>
