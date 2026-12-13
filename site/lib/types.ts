@@ -187,9 +187,9 @@ export const RUN_STEPS: { key: StepKey; label: string; via: string }[] = [
   { key: "form_submitted", label: "Form back", via: "Client" },
   { key: "booking", label: "Booking", via: "Notte · Trace HQ" },
   { key: "itinerary", label: "Itinerary", via: "OpenAI" },
-  { key: "supplies", label: "Check stock", via: "top-up ≤ $50" },
+  { key: "supplies", label: "Money out", via: "supplier bill ≤ $50" },
   { key: "staffing", label: "Staffing", via: "Notte · Smol Teams" },
-  { key: "invoice", label: "Invoice", via: "client pays" },
+  { key: "invoice", label: "Money in", via: "client invoice" },
 ];
 export type GuardVerdict = { label: string; verdict: "allowed" | "refused"; reason: string; amount: number; at: string; invoice?: string; receipt?: string };
 export type RunStatus = "queued" | "running" | "waiting on form" | "waiting on payment" | "stopped" | "done";

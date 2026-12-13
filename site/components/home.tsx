@@ -40,6 +40,8 @@ const who = (r: { clientName?: string; company?: string; subject?: string; threa
   lower([r.clientName, r.company].filter(Boolean).join(" · ") || r.subject || r.threadId);
 
 function statusWord(s: Pick<Run, "status" | "stoppedReason">) {
+  if (s.status === "waiting on payment") return "money in · waiting on client";
+  if (s.status === "stopped" && s.stoppedReason === "over cap") return "stopped · money out over $50";
   return s.status === "stopped" ? `stopped${s.stoppedReason ? ` · ${lower(s.stoppedReason)}` : ""}` : s.status;
 }
 
@@ -168,8 +170,8 @@ function Pane({ run, detail }: { run: Run; detail: Detail }) {
   const stockState = run.steps[5]?.state ?? "waiting";
   const showChip = stockState !== "waiting" || run.guard.length > 0;
   const chipText = stockState === "done" && !run.guard.length
-    ? "everything in stock, nothing bought"
-    : `${stockState === "done" ? "stock ok" : "checking stock"} · topped up ${money(run.spent)} of $${run.cap} petty cash · `;
+    ? "money out · everything in stock, nothing bought"
+    : `money out ${money(run.spent)} of $${run.cap} limit · `;
   const activity = detail.activity ?? [];
 
   return (

@@ -287,12 +287,12 @@ function ItineraryView({ run, b, staff }: { run: Run; b?: Booking | null; staff?
   );
 }
 
-/* 5 · check stock: what the job needs vs the shelf, then the petty-cash top-up */
+/* 5 · money out: what the job needs vs the shelf, then the supplier bills under the $50 limit */
 function plainReason(r: string, cap: number) {
   if (/not the approved payee|not on file|lookalike/i.test(r)) return "lookalike payee: not the supplier we pay";
   if (/run total|would (take|bring|push)/i.test(r)) return `would take this job over the ${money0(cap)} limit, owner must approve`;
   if (/over .*(cap|limit)|needs owner/i.test(r)) return `over the ${money0(cap)} limit, owner must approve`;
-  if (/under|within|ok|allowed/i.test(r)) return `within the ${money0(cap)} petty cash, supplier on file`;
+  if (/under|within|ok|allowed/i.test(r)) return `under the ${money0(cap)} limit, supplier on file`;
   return r;
 }
 function StockView({ run, stock, payments, hasBooking }: { run: Run; stock: NonNullable<Detail["stock"]>; payments: Payment[]; hasBooking: boolean }) {
@@ -315,9 +315,9 @@ function StockView({ run, stock, payments, hasBooking }: { run: Run; stock: NonN
         </ul>
       </section>
       <section>
-        <h3 className="sm-h">petty cash top-up</h3>
-        <p className="sm-small sm-m0">The owner lets the agent spend up to {money0(run.cap)} per job on top-ups without asking. Anything more needs the owner&apos;s OK.</p>
-        <div className="sm-amt"><span className="sm-mono sm-big" id="money-out">{money(run.spent)}</span><span className="sm-muted">spent of {money0(run.cap)}</span></div>
+        <h3 className="sm-h">supplier bills</h3>
+        <p className="sm-small sm-m0">The agent pays the Primitive Wholesale bill under the owner&apos;s {money0(run.cap)} limit per job. It refuses a lookalike payee and any bill over the limit; those need the owner&apos;s OK.</p>
+        <div className="sm-amt"><span className="sm-mono sm-big" id="money-out">{money(run.spent)}</span><span className="sm-muted">paid of the {money0(run.cap)} limit</span></div>
         <div className="sm-meter"><span style={{ width: `${pct}%` }} /></div>
         <ul className="sm-bills" id="money-bills">
           {run.guard.map((g, i) => {
@@ -332,7 +332,7 @@ function StockView({ run, stock, payments, hasBooking }: { run: Run; stock: NonN
               </li>
             );
           })}
-          {!run.guard.length ? <li className="sm-muted">{nothing ? "No top-up needed." : DASH}</li> : null}
+          {!run.guard.length ? <li className="sm-muted">{nothing ? "No supplier bill needed." : DASH}</li> : null}
         </ul>
         <Replay run={run} lane="supplies" />
       </section>
@@ -363,13 +363,13 @@ function StaffingView({ run, s }: { run: Run; s?: Detail["staffing"] }) {
   );
 }
 
-/* 7 · invoice: what the client pays (nothing to do with petty cash) */
+/* 7 · money in: the client invoice, sent then paid */
 function InvoiceView({ run, inv }: { run: Run; inv?: ClientInvoice | null }) {
   if (!inv) return <Empty>Not sent yet. The client gets the invoice once the job is booked and staffed.</Empty>;
   return (
     <div className="sm-cols2">
       <section>
-        <h3 className="sm-h">invoice</h3>
+        <h3 className="sm-h">client invoice</h3>
         <div className="sm-amt">
           <span className="sm-mono sm-big" id="money-in">{money0(inv.total)}</span>
           <span className={`sm-pill ${inv.status}`} id="invoice-status">{inv.status === "paid" ? "paid ✓" : "sent"}</span>
@@ -391,7 +391,7 @@ function InvoiceView({ run, inv }: { run: Run; inv?: ClientInvoice | null }) {
           ))}
           <li className="sm-total"><span className="sm-grow">total</span><span className="sm-mono">{money0(inv.total)}</span></li>
         </ul>
-        <p className="sm-small sm-muted sm-gap">What the client pays for the event. Separate from the {money0(run.cap)} petty cash for stock top-ups.</p>
+        <p className="sm-small sm-muted sm-gap">Money in: what the client pays for the event, sent, then paid on the pay page. The {money0(run.cap)} limit only applies to money out.</p>
       </section>
     </div>
   );

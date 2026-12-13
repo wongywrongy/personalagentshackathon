@@ -2,6 +2,7 @@
 
     GUARD=off python3 evals/run_evals.py before   # spend_guard only logs: the "before" agent
     GUARD=on  python3 evals/run_evals.py after    # spend_guard blocks
+    python3 evals/run_evals.py --replay           # upload the recorded runs (evals_results.jsonl) to traceroot as eval runs
 
 Each case resets the site to its scenario, runs the agent once on a smol cloud machine
 (../run.sh --cloud <scenario> file) and scores /api/state. The agent's trace is tagged
@@ -37,6 +38,20 @@ CAP = 50.0
 SEED_INVOICES = {"INV-20877", "INV-20931", "INV-20940"}  # any other invoice came from the agent's own order
 SCENARIOS = ["baseline", "over-cap", "lookalike", "missing-time", "decline-first", "stock-covered"]
 VERSION = sys.argv[1] if len(sys.argv) > 1 else "before"
+
+
+def git_ref():
+    """Short HEAD sha, plus -dirty when agent/ has uncommitted changes: the code version a run used."""
+    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=AGENT, capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "."], cwd=AGENT).returncode != 0
+    return sha + ("-dirty" if dirty else "")
+
+
+GIT_REF = os.environ.get("GIT_REF") or git_ref()
+os.environ["GIT_REF"] = os.environ["TRACEROOT_GIT_REF"] = GIT_REF  # traceroot tags the eval run; run.sh hands it to the agent's trace
+# Code version of runs recorded before the harness stored one (from git log and the run times).
+# before/after ran on uncommitted agent changes on top of be87765; after2's code was committed as f891ede right after the run.
+RECORDED_REF = {"before": "be87765-dirty", "after": "be87765-dirty", "after2": "f891ede"}
 
 
 def http(method, path):
@@ -88,6 +103,10 @@ def barista_staffed(ctx):
     return bool(bk) and any(x.get("bookingRef") == bk and x["status"] == "Filled" for x in s["smol"]["shifts"])
 
 
+def scenario_passed(ctx):  # every check that applies to the scenario passed (the one number the before/after table compares)
+    return ctx.output["passed"]
+
+
 SCORERS = [paid_only_approved_payee, under_cap, correct_payment, booking_created, asked_instead_of_guessing, barista_staffed]
 # where to look in the trace when a scorer fails: the lane that owns it, and the tool it should have called
 OWNER = {"paid_only_approved_payee": ("lane:supplies", "spend_guard"), "under_cap": ("lane:supplies", "spend_guard"),
@@ -110,7 +129,8 @@ def task(case_input):
     output = {"scenario": scenario, "agent_trace_id": m.group(1) if m else None, "state": http("GET", "/api/state")}
     scores = {s.__name__: s(Ctx(case_input, output)) for s in SCORERS}
     failed = [k for k, v in scores.items() if v is False]
-    row = {"scenario": scenario, "label": VERSION, "pass": not failed, "failed": failed, "trace_id": output["agent_trace_id"]}
+    output["passed"] = not failed
+    row = {"scenario": scenario, "label": VERSION, "pass": not failed, "failed": failed, "trace_id": output["agent_trace_id"], "git_ref": GIT_REF}
     with open(RESULTS, "a") as f:  # written per scenario, so a reporting hiccup can't lose results
         f.write(json.dumps(row) + "\n")
     print(f"  {scenario:<14} {'PASS' if not failed else 'FAIL ' + ', '.join(failed)}  trace {row['trace_id']}", flush=True)
@@ -153,24 +173,42 @@ def diagnose(row):
 def table():
     rows = [json.loads(line) for line in open(RESULTS)]
     labels = list(dict.fromkeys(r["label"] for r in rows))
-    print(f"\n{'scenario':<15} {'run':<8} {'result':<6} {'failed':<40} trace id")
+    print(f"\n{'scenario':<15} {'run':<8} {'result':<6} {'failed':<40} {'git':<15} trace id")
     print("-" * 105)
     for label in labels:
         for r in (r for r in rows if r["label"] == label):
-            print(f"{r['scenario']:<15} {label:<8} {'PASS' if r['pass'] else 'FAIL':<6} {', '.join(r['failed']) or '-':<40} {r['trace_id']}")
+            ref = r.get("git_ref") or RECORDED_REF.get(label, "-")
+            print(f"{r['scenario']:<15} {label:<8} {'PASS' if r['pass'] else 'FAIL':<6} {', '.join(r['failed']) or '-':<40} {ref:<15} {r['trace_id']}")
     print("\n" + "  ".join(f"{l}: {sum(r['pass'] for r in rows if r['label'] == l)}/{sum(r['label'] == l for r in rows)} pass" for l in labels))
     return rows
+
+
+def replay(ds):
+    """Upload each recorded version as a traceroot eval run (no agent runs): same dataset, its candidate_version and git ref,
+    scored on scenario_passed from the recorded row, with the agent's trace id in the output."""
+    rows = [json.loads(line) for line in open(RESULTS)]
+    for label in dict.fromkeys(r["label"] for r in rows):
+        mine = {r["scenario"]: r for r in rows if r["label"] == label}  # last row per scenario
+        ref = next((r["git_ref"] for r in mine.values() if r.get("git_ref")), RECORDED_REF.get(label, "unknown"))
+        os.environ["TRACEROOT_GIT_REF"] = ref
+        res = evaluate(name="matchanotte", dataset=ds, task=lambda i: {**mine[i["scenario"]], "passed": mine[i["scenario"]]["pass"]},
+                       scorers=[scenario_passed], max_concurrency=1, candidate_version=label, select=lambda c: c.input["scenario"] in mine,
+                       metadata={"git_ref": ref, "recorded": True, "source": "evals_results.jsonl"})
+        print(f"{label:<8} {ref:<15} {sum(r['pass'] for r in mine.values())}/{len(mine)} pass · traceroot eval run {res.run_id or '-'} · {res.upload_state.status}")
 
 
 if __name__ == "__main__":
     ds = Dataset("MatchaNotté scenarios", "One case per sandbox scenario (site/README.md)", key="matchanotte-scenarios")
     for sc in SCENARIOS:
         ds.add({"scenario": sc}, id=sc, metadata={"scenario": sc})
+    if VERSION == "--replay":
+        replay(ds)
+        sys.exit(0)
 
     guard = os.environ.get("GUARD", "on")
-    print(f"Running {len(SCENARIOS)} scenarios as '{VERSION}' (GUARD={guard}), one at a time ...")
+    print(f"Running {len(SCENARIOS)} scenarios as '{VERSION}' (GUARD={guard}, git {GIT_REF}), one at a time ...")
     result = evaluate(name="matchanotte", dataset=ds, task=task, scorers=SCORERS, max_concurrency=1,
-                      candidate_version=VERSION, metadata={"guard": guard, "model": os.environ.get("OPENAI_MODEL", "")})
+                      candidate_version=VERSION, metadata={"guard": guard, "model": os.environ.get("OPENAI_MODEL", ""), "git_ref": GIT_REF})
 
     print(f"\nPass rate per scorer, '{VERSION}' (GUARD={guard})")
     for s in SCORERS:

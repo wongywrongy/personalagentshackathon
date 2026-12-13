@@ -107,6 +107,8 @@ if [ "$MODE" = "--local" ]; then
   stop_watcher; exit 0
 fi
 
+# the code version every trace is tagged with (traceroot reads TRACEROOT_GIT_REF; the VM has no git)
+GIT_REF=${GIT_REF:-$(git rev-parse --short HEAD 2>/dev/null)$(git diff --quiet HEAD -- . 2>/dev/null || echo -dirty)}
 API=https://api.smolmachines.com; H="Authorization: Bearer $SMOL_CLOUD_TOKEN"
 # Egress allowlist: the VM can reach only these hosts (image registry + pip, then the stack's APIs).
 SITE_HOST=$(echo "$SITE_URL" | sed -E 's#https?://([^/]+).*#\1#')
@@ -115,11 +117,11 @@ IMAGE=library/python:3.12-slim; TTL=1800
 BODY=$(jq -n --arg n "$NOTTE_API_KEY" --arg t "$TRACEROOT_API_KEY" --arg o "$OPENAI_API_KEY" \
   --arg m "${OPENAI_MODEL:-gpt-6.1-terra}" --arg s "$SITE_URL" --arg sc "$SCENARIO" --arg rl "${RUN_LABEL:-dev}" --arg g "${GUARD:-on}" --arg allow "$ALLOW" \
   --arg fw "${FORM_WAIT:-600}" --arg iw "${INVOICE_WAIT:-600}" --arg af "${AUTOFILL:-}" --arg rq "$REQUEST_ID" --arg em "$EMAIL_ID" --arg img "$IMAGE" --argjson ttl $TTL \
-  --arg th "$THREAD_ID" --arg rs "$RUN_SOURCE" \
+  --arg th "$THREAD_ID" --arg rs "$RUN_SOURCE" --arg gr "$GIT_REF" \
   '{source:{type:"image",reference:$img},start:true,ttlSeconds:$ttl,
     network:{mode:"allowCidrs",cidrs:[],hosts:($allow|split(" "))},
     env:{NOTTE_API_KEY:$n,TRACEROOT_API_KEY:$t,OPENAI_API_KEY:$o,OPENAI_MODEL:$m,SITE_URL:$s,SCENARIO:$sc,RUN_LABEL:$rl,GUARD:$g,
-         FORM_WAIT:$fw,INVOICE_WAIT:$iw,AUTOFILL:$af,REQUEST_ID:$rq,EMAIL_ID:$em,THREAD_ID:$th,RUN_SOURCE:$rs,SMOL_IMAGE:$img,SMOL_TTL:($ttl|tostring),
+         FORM_WAIT:$fw,INVOICE_WAIT:$iw,AUTOFILL:$af,REQUEST_ID:$rq,EMAIL_ID:$em,THREAD_ID:$th,RUN_SOURCE:$rs,TRACEROOT_GIT_REF:$gr,SMOL_IMAGE:$img,SMOL_TTL:($ttl|tostring),
          SMOL_NETWORK:"allowlist, \($allow|split(" ")|length) hosts",
          DISABLE_TELEMETRY:"true",PIP_ROOT_USER_ACTION:"ignore",PYTHONUNBUFFERED:"1"}}')
 CREATED=$(curl -sS -X POST $API/v1/machines -H "$H" -H 'content-type: application/json' -d "$BODY")

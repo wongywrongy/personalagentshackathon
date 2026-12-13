@@ -31,6 +31,7 @@ SITE = os.environ.get("SITE_URL", "https://matchanotte-site.vercel.app").rstrip(
 MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.1-terra")
 SCENARIO = os.environ.get("SCENARIO", "unknown")
 RUN_LABEL = os.environ.get("RUN_LABEL", "dev")  # before / after, for evals
+GIT_REF = os.environ.get("TRACEROOT_GIT_REF", "")  # code version, set by run.sh (the VM has no git)
 GUARD = os.environ.get("GUARD", "on").lower() != "off"  # off = the "before" agent: spend_guard logs, never blocks
 FORM_WAIT = int(os.environ.get("FORM_WAIT", "600"))  # seconds to wait for the client's form; 0 = send it and stop
 INVOICE_WAIT = int(os.environ.get("INVOICE_WAIT", "600"))  # seconds to wait for the client to pay; 0 = send it and stop
@@ -739,9 +740,9 @@ def wait_for_payment(inv_id: str) -> bool:
 @observe(name="matchanotte_agent", type="agent")
 def run(email: str) -> dict:
     update_current_trace(tags=["matchanotte", "lanes", f"scenario:{SCENARIO}", f"run:{RUN_LABEL}", f"guard:{'on' if GUARD else 'off'}",
-                               f"thread:{THREAD['id']}", f"source:{RUN_SOURCE}"],
+                               f"thread:{THREAD['id']}", f"source:{RUN_SOURCE}"] + ([f"git:{GIT_REF}"] if GIT_REF else []),
                          metadata={"scenario": SCENARIO, "run_label": RUN_LABEL, "guard": "on" if GUARD else "off", "model": MODEL,
-                                   "resumed_request": REQUEST_ID or None})
+                                   "resumed_request": REQUEST_ID or None, "git_ref": GIT_REF or None})
     trace_id = traceroot.get_current_trace_id()
     if not REQUEST_ID:
         status(start=True)
