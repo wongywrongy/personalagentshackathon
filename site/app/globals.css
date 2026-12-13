@@ -135,3 +135,48 @@ a:not(.link) { text-decoration: none; }
 [data-brand="smol"] .page-title { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
 [data-brand="smol"] .card { box-shadow: 0 1px 2px rgb(31 23 38 / 0.04); }
 [data-brand="trace"] .page-title { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
+
+/* ───────────── Motion ───────────── */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slide-in { from { opacity: 0; transform: translateY(-10px); background: color-mix(in oklab, var(--accent) 10%, transparent); } 60% { background: color-mix(in oklab, var(--accent) 8%, transparent); } to { opacity: 1; transform: none; background: transparent; } }
+@keyframes pop { 0% { opacity: 0; transform: translateY(6px) scale(0.97); } 100% { opacity: 1; transform: none; } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--live, #22c55e) 55%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes scale-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes shimmer-once { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+
+.page-enter { animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.stagger > * { animation: rise 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.stagger > *:nth-child(1) { animation-delay: 0.02s; } .stagger > *:nth-child(2) { animation-delay: 0.06s; }
+.stagger > *:nth-child(3) { animation-delay: 0.1s; } .stagger > *:nth-child(4) { animation-delay: 0.14s; }
+.stagger > *:nth-child(5) { animation-delay: 0.18s; } .stagger > *:nth-child(6) { animation-delay: 0.22s; }
+.stagger > *:nth-child(7) { animation-delay: 0.26s; } .stagger > *:nth-child(8) { animation-delay: 0.3s; }
+.stagger > *:nth-child(n+9) { animation-delay: 0.34s; }
+.slide-in { animation: slide-in 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.pop { animation: pop 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.live-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--live, #22c55e); animation: pulse-ring 1.6s ease-out infinite; }
+.typing-dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; display: inline-block; animation: typing 1.1s infinite; }
+.typing-dot:nth-child(2) { animation-delay: 0.15s; } .typing-dot:nth-child(3) { animation-delay: 0.3s; }
+.bar-x { transform-origin: left; animation: grow-x 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.bar-y { transform-origin: bottom; animation: grow-y 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.check-draw { stroke-dasharray: 48; stroke-dashoffset: 48; animation: draw 0.5s 0.25s ease-out forwards; }
+.scale-in { animation: scale-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
+.btn { transition: transform 0.08s, background-color 0.15s, filter 0.15s; }
+.btn:active { transform: scale(0.97); }
+.card-hover { transition: transform 0.18s, box-shadow 0.18s, border-color 0.18s; }
+.card-hover:hover { transform: translateY(-2px); box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.18); }
+[data-slot="alert-dialog-content"] { transition: opacity 0.18s, transform 0.18s; }
+[data-slot="alert-dialog-content"][data-starting-style], [data-slot="alert-dialog-content"][data-ending-style] { opacity: 0; transform: translateY(8px) scale(0.98); }
+[data-slot="alert-dialog-backdrop"] { transition: opacity 0.2s; background: rgb(10 10 10 / 0.35); backdrop-filter: blur(2px); }
+[data-slot="alert-dialog-backdrop"][data-starting-style], [data-slot="alert-dialog-backdrop"][data-ending-style] { opacity: 0; }
+[data-slot="select-content"] { transition: opacity 0.12s, transform 0.12s; }
+[data-slot="select-content"][data-starting-style], [data-slot="select-content"][data-ending-style] { opacity: 0; transform: translateY(-4px); }
+[data-slot="tabs-panel"] { animation: fade 0.25s ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; }
+}

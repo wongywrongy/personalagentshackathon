@@ -4,6 +4,10 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import Link from "next/link";
+import { Activity, Boxes, CalendarDays, CreditCard, FileText, Hash, Inbox, LayoutGrid, Package, Receipt, ShieldCheck, ShoppingCart, Users } from "lucide-react";
+
+const ICONS = { activity: Activity, inbox: Inbox, bookings: CalendarDays, inventory: Boxes, payments: CreditCard, rules: ShieldCheck, catalog: LayoutGrid, cart: ShoppingCart, orders: Package, invoices: FileText, receipt: Receipt, team: Users, shifts: CalendarDays, channel: Hash } as const;
+export type IconName = keyof typeof ICONS;
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
@@ -103,7 +107,7 @@ export function RowLink({ href, children, id }: { href: string; children: React.
 }
 
 /** Section nav; marks the current page with aria-current for automation and styling. */
-export function AppNav({ items, orientation = "vertical" }: { items: { href: string; label: string; id: string; exact?: boolean }[]; orientation?: "vertical" | "horizontal" }) {
+export function AppNav({ items, orientation = "vertical" }: { items: { href: string; label: string; id: string; exact?: boolean; icon?: IconName; badge?: number | string; live?: boolean }[]; orientation?: "vertical" | "horizontal" }) {
   const path = usePathname();
   return (
     <nav aria-label="Main" className={orientation === "vertical" ? "flex flex-col gap-0.5" : "flex items-center gap-1"}>
@@ -117,11 +121,14 @@ export function AppNav({ items, orientation = "vertical" }: { items: { href: str
             aria-current={active ? "page" : undefined}
             className={
               orientation === "vertical"
-                ? `flex h-8 items-center rounded-md px-2.5 text-sm ${active ? "bg-black/[0.06] font-medium text-ink" : "text-muted hover:text-ink"}`
-                : `flex h-14 items-center border-b-[3px] px-3 text-sm -mb-[3px] ${active ? "border-[#ff8a4c] font-semibold text-white" : "border-transparent text-white/75 hover:text-white"}`
+                ? `flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors ${active ? "bg-black/[0.06] font-medium text-ink" : "text-muted hover:text-ink"}`
+                : `flex h-14 items-center gap-2 border-b-[3px] px-3 text-sm -mb-[3px] transition-colors ${active ? "border-[#ff8a4c] font-semibold text-white" : "border-transparent text-white/75 hover:text-white"}`
             }
           >
-            {it.label}
+            {it.icon ? (() => { const I = ICONS[it.icon]; return <I aria-hidden="true" className="size-4 shrink-0 opacity-80" strokeWidth={1.75} />; })() : null}
+            <span className="flex-1">{it.label}</span>
+            {it.live ? <span className="live-dot" aria-label="Live" /> : null}
+            {it.badge ? <span className="rounded-full bg-[var(--primary)] px-1.5 text-[11px] font-semibold leading-[18px] text-[var(--primary-fg)]">{it.badge}</span> : null}
           </Link>
         );
       })}

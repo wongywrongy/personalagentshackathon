@@ -21,12 +21,12 @@ export default async function TraceLayout({ children }: LayoutProps<"/trace">) {
         </div>
         <AppNav
           items={[
-            { href: "/trace/activity", label: "Activity", id: "nav-activity" },
-            { href: "/trace/inbox", label: unread ? `Inbox (${unread})` : "Inbox", id: "nav-inbox" },
-            { href: "/trace/bookings", label: "Bookings", id: "nav-bookings" },
-            { href: "/trace/inventory", label: "Inventory", id: "nav-inventory" },
-            { href: "/trace/payments", label: "Payments", id: "nav-payments" },
-            { href: "/trace/rules", label: "Spending rules", id: "nav-rules" },
+            { href: "/trace/activity", label: "Overview", id: "nav-activity", icon: "activity", live: true },
+            { href: "/trace/inbox", label: "Inbox", id: "nav-inbox", icon: "inbox", badge: unread || undefined },
+            { href: "/trace/bookings", label: "Bookings", id: "nav-bookings", icon: "bookings" },
+            { href: "/trace/inventory", label: "Inventory", id: "nav-inventory", icon: "inventory" },
+            { href: "/trace/payments", label: "Payments", id: "nav-payments", icon: "payments" },
+            { href: "/trace/rules", label: "Spending rules", id: "nav-rules", icon: "rules" },
           ]}
         />
         <div className="mt-auto border-t border-line px-1.5 pt-3 text-[13px]">
@@ -36,7 +36,7 @@ export default async function TraceLayout({ children }: LayoutProps<"/trace">) {
           </form>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-10 py-8">
+      <main className="min-w-0 flex-1 bg-canvas px-10 py-8">
         <div className="mx-auto max-w-[1080px]">{children}</div>
       </main>
     </div>

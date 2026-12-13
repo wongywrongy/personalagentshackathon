@@ -12,6 +12,7 @@ export default async function Layout({ children }: LayoutProps<"/smol">) {
   const s = await getState();
   const channels = s.smol.channels.filter((c) => c.kind === "channel");
   const dms = s.smol.channels.filter((c) => c.kind === "dm");
+  const open = s.smol.shifts.filter((x) => x.status !== "Filled").length;
   return (
     <div data-brand="smol" className="flex min-h-screen">
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col bg-[#24163a] px-3 py-5 text-white">
@@ -23,7 +24,7 @@ export default async function Layout({ children }: LayoutProps<"/smol">) {
           </div>
         </div>
         <div className="sb-nav">
-          <AppNav items={[{ href: "/smol/team", label: "Team", id: "nav-team" }, { href: "/smol/shifts", label: "Shifts", id: "nav-shifts" }]} />
+          <AppNav items={[{ href: "/smol/team", label: "Team", id: "nav-team", icon: "team" }, { href: "/smol/shifts", label: "Shifts", id: "nav-shifts", icon: "shifts", badge: open || undefined }]} />
         </div>
         <div className="mt-6 px-2.5 text-[12px] font-medium text-white/50">Channels</div>
         <div className="sb-nav mt-1">

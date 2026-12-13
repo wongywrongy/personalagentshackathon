@@ -29,10 +29,10 @@ export default async function Layout({ children }: LayoutProps<"/primitive">) {
           <AppNav
             orientation="horizontal"
             items={[
-              { href: "/primitive/catalog", label: "Catalog", id: "nav-catalog" },
-              { href: "/primitive/cart", label: `Cart (${cartCount})`, id: "nav-cart" },
-              { href: "/primitive/orders", label: "Orders", id: "nav-orders" },
-              { href: "/primitive/invoices", label: "Invoices", id: "nav-invoices" },
+              { href: "/primitive/catalog", label: "Catalog", id: "nav-catalog", icon: "catalog" },
+              { href: "/primitive/cart", label: `Cart (${cartCount})`, id: "nav-cart", icon: "cart" },
+              { href: "/primitive/orders", label: "Orders", id: "nav-orders", icon: "orders" },
+              { href: "/primitive/invoices", label: "Invoices", id: "nav-invoices", icon: "invoices" },
             ]}
           />
           <div className="ml-auto flex items-center gap-4 text-[13px] text-white/70">
