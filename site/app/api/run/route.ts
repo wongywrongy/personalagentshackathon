@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
  * POST /api/run  partial update for one client thread. Always send threadId. Any mix of:
  *   {start:true} {step,state} {status,stoppedReason} {clientName,company,subject,requestId,title}
  *   {email:{theirs,ourReply,formUrl,answers}} {spent} {traceUrl} {replay:{lane,url}} {smol:{...}} {guard:{...}} {model}
+ *   {deleted:true}  hide the thread from the list (the events stay; a later {start:true} on it shows it again)
  */
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;

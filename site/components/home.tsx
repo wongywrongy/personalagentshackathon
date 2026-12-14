@@ -110,8 +110,8 @@ export function Home({ initialThread, sandbox }: { initialThread?: string; sandb
           <HandRule width={340} seed={1.3} />
           <nav aria-label="Client threads" className="hm-list" id="thread-list">
             {list.map((r) => (
+              <div key={r.threadId} className="hm-rowwrap">
               <a
-                key={r.threadId}
                 href={`/?t=${encodeURIComponent(r.threadId)}`}
                 onClick={(e) => {
                   e.preventDefault();
@@ -134,6 +134,16 @@ export function Home({ initialThread, sandbox }: { initialThread?: string; sandb
                   </span>
                 </span>
               </a>
+              <button type="button" className="hm-del" id={`delete-${r.threadId}`} aria-label={`Delete thread: ${who(r)}`} title="Delete thread"
+                onClick={async () => {
+                  if (!window.confirm(`Delete the thread "${who(r)}"? It disappears from this list.`)) return;
+                  await fetch("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId: r.threadId, deleted: true }) });
+                  if (r.threadId === selected) {
+                    setPicked(undefined);
+                    window.history.replaceState(null, "", "/");
+                  }
+                }}>×</button>
+              </div>
             ))}
             {!list.length ? <p className="hm-empty">No client emails yet. When one arrives it shows up here.</p> : null}
           </nav>
@@ -372,6 +382,11 @@ const CSS = `
 .hm-list{margin-top:8px;overflow:auto;min-height:0;padding-right:28px;margin-right:-1px}
 .hm-row{display:block;text-decoration:none;padding:14px 16px 14px 18px;border-top:1px solid var(--hair);position:relative;transition:background .2s}
 .hm-row:hover{background:#FAFCF5}
+.hm-rowwrap{position:relative}
+.hm-del{position:absolute;top:10px;right:8px;width:26px;height:26px;border:1px solid var(--hair);border-radius:50%;background:#fff;color:#7a7f72;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.hm-rowwrap:hover .hm-del,.hm-del:focus-visible{opacity:1}
+.hm-del:hover{color:#a33;border-color:#a33}
+@media (hover:none){.hm-del{opacity:1}}
 .hm-row.sel{background:#F6F9EE}
 .hm-bar{position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:2px;background:var(--soft);border:1px solid var(--ink)}
 .hm-row-name{display:block;font-family:var(--hand);font-size:22px;letter-spacing:.03em;line-height:24px;overflow-wrap:anywhere}

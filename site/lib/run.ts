@@ -16,9 +16,17 @@ function log(run: Run, at: string, kind: string, text: string, tone?: LogRow["to
 /** Fold the append-only log of POST /api/run patches into one run per thread. */
 export function foldRuns(events: Patch[]): Record<string, Run> {
   const runs: Record<string, Run> = {};
+  const gone = new Set<string>(); // threads deleted from the list; a new start on the thread brings it back
   for (const e of events) {
     const at = e.at ?? new Date().toISOString();
     const id = str(e.threadId) ?? "local";
+    if (e.deleted) {
+      delete runs[id];
+      gone.add(id);
+      continue;
+    }
+    if (gone.has(id) && !e.start) continue;
+    gone.delete(id);
     const run = (runs[id] ??= fresh(id, at));
     run.updatedAt = at;
     if (e.start) {
