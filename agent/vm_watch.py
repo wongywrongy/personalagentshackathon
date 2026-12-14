@@ -19,6 +19,11 @@ SITE = os.environ["SITE_URL"].rstrip("/")
 INBOX = os.environ.get("INBOX", "events@shy-colt.primitive.email")
 ALLOWED = {a.strip().lower() for a in os.environ.get("ALLOWED_SENDERS", "").split(",") if a.strip()}
 EVERY = float(os.environ.get("EVERY", "5"))
+# Demo autopilot: emails from these senders play the client too (fill the form with these answers, pay the invoice).
+try:
+    AUTOPILOT = {k.lower(): v for k, v in json.load(open("/workspace/autopilot.json")).items()}
+except Exception:
+    AUTOPILOT = {}
 HANDLED, REPLIED, RESUMED = "/workspace/handled.json", "/workspace/replied.json", "/workspace/resumed.json"
 
 
@@ -168,9 +173,13 @@ def replier(e, stop, resumed=False):
         stop.wait(1.5)
 
 
+ACTIVE = set()  # threads with an agent process running here (it waits for its own form): never resume those
+
+
 def job(e, request_id=None):
     """One email (or one form the client sent back): its own agent process, trace and Notte sessions, in this VM."""
     t = e["id"]
+    ACTIVE.add(t)
     os.makedirs("/workspace/jobs", exist_ok=True)
     path = f"/workspace/jobs/{t}.txt"
     open(path, "w").write(f"From: {e.get('from_header') or e.get('from_email')}\nSubject: {e.get('subject')}\n\n{e.get('body_text') or ''}")
@@ -179,7 +188,14 @@ def job(e, request_id=None):
     th.start()
     env = {**os.environ, "EMAIL_ID": t, "THREAD_ID": t, "SCENARIO": "live", "REQUEST_ID": request_id or "",
            "RUN_SOURCE": "resume" if request_id else "vm", "EMAIL_SEEN": "" if request_id else "1"}
-    code = subprocess.run([sys.executable, "agent.py", path], cwd="/workspace", env=env).returncode
+    auto = AUTOPILOT.get((e.get("from_email") or "").lower())
+    if auto is not None:
+        env.update({"AUTOFILL": "1", "AUTOFILL_ANSWERS": json.dumps(auto)})
+        log(f"autopilot for {e.get('from_email')}: the agent fills the form and pays the invoice itself")
+    try:
+        code = subprocess.run([sys.executable, "agent.py", path], cwd="/workspace", env=env).returncode
+    finally:
+        ACTIVE.discard(t)
     stop.set()
     th.join(timeout=5)
     if code:
@@ -195,7 +211,7 @@ def resumes(recent):
         return
     for r in (reqs if isinstance(reqs, list) else (reqs or {}).get("requests") or []):
         t = (r.get("context") or {}).get("threadId")
-        if r.get("status") != "submitted" or not t or t not in recent or r["id"] in load(RESUMED):
+        if r.get("status") != "submitted" or not t or t not in recent or t in ACTIVE or r["id"] in load(RESUMED):
             continue
         try:
             st = ((http(f"{SITE}/api/run/{t}") or {}).get("run") or {}).get("status")

@@ -682,6 +682,7 @@ CORE = [("date", "date", "date", "Date"), ("start", "start_time", "time", "Start
         ("guests", "guests", "number", "Guests"), ("location", "location", "text", "Location")]
 DEMO_ANSWERS = {"date": "2026-12-19", "start": "14:00", "end": "17:00", "guests": "120",
                 "location": "Pier 70, 420 22nd St, San Francisco, CA 94107", "package": "classic"}
+DEMO_ANSWERS.update(json.loads(os.environ.get("AUTOFILL_ANSWERS") or "{}"))  # per-email answers (the VM's autopilot senders)
 
 
 def form_spec(details: dict) -> list:

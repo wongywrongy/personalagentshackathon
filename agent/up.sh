@@ -61,6 +61,7 @@ SEED=$(mktemp); primitive emails list --recipient "$INBOX" --limit 100 --json 2>
 for f in requirements.txt agent.py vm_watch.py; do curl -sS -X PUT --data-binary @"$f" "$API/v1/machines/$ID/files/workspace/$f" -H "$H"; done
 curl -sS -X PUT --data-binary @"$SEED" "$API/v1/machines/$ID/files/workspace/handled.json" -H "$H"
 curl -sS -X PUT --data-binary @.replied.json "$API/v1/machines/$ID/files/workspace/replied.json" -H "$H"
+[ -f emails/autopilot.json ] && curl -sS -X PUT --data-binary @emails/autopilot.json "$API/v1/machines/$ID/files/workspace/autopilot.json" -H "$H"
 x() { curl -sS -X POST "$API/v1/machines/$ID/exec" -H "$H" -H 'content-type: application/json' -d "$(jq -nc --arg c "$1" '{command:["sh","-c",$c]}')"; }
 echo "[up] installing requirements"
 x "cd /workspace && pip install -q --disable-pip-version-check -r requirements.txt" | jq -r 'select(.exitCode != 0) | .stderr'
