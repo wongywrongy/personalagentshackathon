@@ -83,11 +83,24 @@ def since(e):  # seconds from Primitive receiving the email to now
 RESEND_FROM = os.environ.get("RESEND_FROM", "MatchaNotté <events@send.yunavero.com>")
 
 
+def reply_to(e):
+    """The address to answer: the email's Reply-To when it has one (standard email behaviour), else its sender."""
+    try:
+        rt = (((prim(f"/emails/{e['id']}") or {}).get("data") or {}).get("parsed") or {}).get("reply_to")
+        first = rt[0] if isinstance(rt, list) and rt else rt
+        addr = (first.get("address") or first.get("email")) if isinstance(first, dict) else first
+        if isinstance(addr, str) and "@" in addr:
+            return addr.split("<")[-1].strip(" >").lower()
+    except Exception as ex:
+        log("reply-to lookup failed:", ex)
+    return (e.get("from_email") or "").lower()
+
+
 def resend(e, kind, text):
     """Send through Resend (Primitive's outbound relay doesn't deliver outside its own domains). Same Gmail thread
     (In-Reply-To / References), and Reply-To is the Primitive inbox, so the client's answer still comes back to us."""
     mid = e.get("message_id")
-    body = {"from": RESEND_FROM, "to": [e["from_email"]], "subject": f"Re: {e.get('subject') or 'your matcha bar'}",
+    body = {"from": RESEND_FROM, "to": [e.get("answer_to") or e["from_email"]], "subject": f"Re: {e.get('subject') or 'your matcha bar'}",
             "text": text, "reply_to": INBOX, **({"headers": {"In-Reply-To": mid, "References": mid}} if mid else {})}
     return http("https://api.resend.com/emails", body, {"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}",
                                                          "Idempotency-Key": f"{e['id']}-{kind}", "User-Agent": "matchanotte-agent/1.0"})
@@ -103,7 +116,7 @@ def reply(e, kind, text):
     try:
         if os.environ.get("RESEND_API_KEY"):
             r = resend(e, kind, text)
-            log(f"resend {kind} -> {frm}: {r.get('id') if isinstance(r, dict) else r}")
+            log(f"resend {kind} -> {e.get('answer_to') or frm}: {r.get('id') if isinstance(r, dict) else r}")
             add(REPLIED, mid)
         elif mid not in load(REPLIED):
             prim(f"/emails/{mid}/reply", {"body_text": text, "from": f"MatchaNotté <{INBOX}>"}, idem=f"reply-{mid}")
@@ -191,6 +204,7 @@ def resumes(recent):
         if st == "waiting on form":
             add(RESUMED, r["id"])
             log(f"resume {r['id']}: the client sent the form back")
+            recent[t].setdefault("answer_to", reply_to(recent[t]))
             threading.Thread(target=job, args=(recent[t], r["id"]), daemon=True).start()
 
 
@@ -219,6 +233,7 @@ def main():
                   "subject": e.get("subject"), "email": {"theirs": e.get("body_text") or "", "receivedAt": e.get("received_at")},
                   "step": "email", "state": "done"})
             log(f"email in {e['id']} from {frm}: on the site {since(e)}s after Primitive received it")
+            e["answer_to"] = reply_to(e)
             threading.Thread(target=job, args=(e,), daemon=True).start()  # several emails run side by side
         resumes(recent)
         time.sleep(EVERY)
