@@ -80,6 +80,19 @@ def since(e):  # seconds from Primitive receiving the email to now
         return "?"
 
 
+RESEND_FROM = os.environ.get("RESEND_FROM", "MatchaNotté <events@send.yunavero.com>")
+
+
+def resend(e, kind, text):
+    """Send through Resend (Primitive's outbound relay doesn't deliver outside its own domains). Same Gmail thread
+    (In-Reply-To / References), and Reply-To is the Primitive inbox, so the client's answer still comes back to us."""
+    mid = e.get("message_id")
+    body = {"from": RESEND_FROM, "to": [e["from_email"]], "subject": f"Re: {e.get('subject') or 'your matcha bar'}",
+            "text": text, "reply_to": INBOX, **({"headers": {"In-Reply-To": mid, "References": mid}} if mid else {})}
+    return http("https://api.resend.com/emails", body, {"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}",
+                                                         "Idempotency-Key": f"{e['id']}-{kind}", "User-Agent": "matchanotte-agent/1.0"})
+
+
 def reply(e, kind, text):
     """One `reply` per inbound message id; a later email to the same client is a new message threaded under it."""
     mid, frm = e["id"], (e.get("from_email") or "").lower()
@@ -88,7 +101,11 @@ def reply(e, kind, text):
     if f"{mid}:{kind}" in load(REPLIED):
         return "it was already emailed earlier"
     try:
-        if mid not in load(REPLIED):
+        if os.environ.get("RESEND_API_KEY"):
+            r = resend(e, kind, text)
+            log(f"resend {kind} -> {frm}: {r.get('id') if isinstance(r, dict) else r}")
+            add(REPLIED, mid)
+        elif mid not in load(REPLIED):
             prim(f"/emails/{mid}/reply", {"body_text": text, "from": f"MatchaNotté <{INBOX}>"}, idem=f"reply-{mid}")
             add(REPLIED, mid)
         else:

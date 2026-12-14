@@ -5,7 +5,7 @@
 # API keys go in as smol credentials (--credential): the VM only sees placeholders, and smol swaps in the real
 # value on HTTPS requests to that key's own host. Nothing secret is written to the VM's disk.
 # The Primitive login on this laptop is short-lived OAuth, so a small loop here refreshes it and updates the
-# credential every 5 min (its pid is in .vm_refresh.pid). ./run.sh --cloud is unchanged and still works.
+# credential within 10 s of every renewal (its pid is in .vm_refresh.pid). ./run.sh --cloud is unchanged and still works.
 set -euo pipefail
 cd "$(dirname "$0")"
 CLI_ALLOWED="${ALLOWED_SENDERS-}"
@@ -22,7 +22,7 @@ fi
 [ -n "$ALLOWED_SENDERS" ] || echo "warning: ALLOWED_SENDERS is empty, so every email will be skipped"
 
 SITE_HOST=$(echo "$SITE_URL" | sed -E 's#https?://([^/]+).*#\1#')
-ALLOW="registry.smolmachines.com pypi.org files.pythonhosted.org api.openai.com api.notte.cc app.traceroot.ai api.primitive.dev $SITE_HOST"
+ALLOW="registry.smolmachines.com pypi.org files.pythonhosted.org api.openai.com api.notte.cc app.traceroot.ai api.primitive.dev api.resend.com $SITE_HOST"
 IMAGE=library/python:3.12-slim; TTL=${TTL:-43200}
 GIT_REF=$(git rev-parse --short HEAD 2>/dev/null)$(git diff --quiet HEAD -- . 2>/dev/null || echo -dirty)
 
@@ -37,15 +37,16 @@ echo "[up] credentials:" \
   "openai $(printf %s "$OPENAI_API_KEY" | cred mn-openai OPENAI_API_KEY api.openai.com)" \
   "notte $(printf %s "$NOTTE_API_KEY" | cred mn-notte NOTTE_API_KEY api.notte.cc)" \
   "traceroot $(printf %s "$TRACEROOT_API_KEY" | cred mn-traceroot TRACEROOT_API_KEY app.traceroot.ai)" \
-  "primitive $(prim_token | cred mn-primitive PRIMITIVE_TOKEN api.primitive.dev)"
+  "primitive $(prim_token | cred mn-primitive PRIMITIVE_TOKEN api.primitive.dev)" \
+  "resend $(printf %s "${RESEND_API_KEY:-}" | cred mn-resend RESEND_API_KEY api.resend.com)"
 
 BODY=$(jq -n --arg img "$IMAGE" --argjson ttl "$TTL" --arg allow "$ALLOW" --arg s "$SITE_URL" --arg m "${OPENAI_MODEL:-gpt-6.1-terra}" \
   --arg g "${GUARD:-on}" --arg rl "${RUN_LABEL:-live}" --arg as "$ALLOWED_SENDERS" --arg inbox "$INBOX" --arg gr "$GIT_REF" \
-  --arg fw "${FORM_WAIT:-600}" --arg iw "${INVOICE_WAIT:-600}" \
+  --arg rs "$([ -n "${RESEND_API_KEY:-}" ] && echo 1)" --arg rf "${RESEND_FROM:-MatchaNotté <events@send.yunavero.com>}" --arg fw "${FORM_WAIT:-600}" --arg iw "${INVOICE_WAIT:-600}" \
   '{source:{type:"image",reference:$img},start:true,ttlSeconds:$ttl,
     network:{mode:"allowCidrs",cidrs:[],hosts:($allow|split(" "))},
-    credentials:["mn-openai","mn-notte","mn-traceroot","mn-primitive"],
-    env:{SITE_URL:$s,OPENAI_MODEL:$m,GUARD:$g,RUN_LABEL:$rl,ALLOWED_SENDERS:$as,INBOX:$inbox,EVERY:"5",TRACEROOT_GIT_REF:$gr,
+    credentials:(["mn-openai","mn-notte","mn-traceroot","mn-primitive"] + (if $rs == "" then [] else ["mn-resend"] end)),
+    env:{SITE_URL:$s,OPENAI_MODEL:$m,GUARD:$g,RUN_LABEL:$rl,ALLOWED_SENDERS:$as,INBOX:$inbox,EVERY:"5",RESEND_FROM:$rf,TRACEROOT_GIT_REF:$gr,
          FORM_WAIT:$fw,INVOICE_WAIT:$iw,SMOL_IMAGE:$img,SMOL_TTL:($ttl|tostring),SMOL_NETWORK:"allowlist, \($allow|split(" ")|length) hosts",
          REQUESTS_CA_BUNDLE:"/run/smolvm/ca-bundle.pem",DISABLE_TELEMETRY:"true",PIP_ROOT_USER_ACTION:"ignore",PYTHONUNBUFFERED:"1"}}')
 CREATED=$(curl -sS -X POST $API/v1/machines -H "$H" -H 'content-type: application/json' -d "$BODY")
@@ -68,8 +69,10 @@ curl -sS -X POST "$API/v1/machines/$ID/execs" -H "$H" -H 'content-type: applicat
   -d "$(jq -nc --arg id "$ID" --argjson t "$TTL" '{execId:"inbox-watcher",timeoutSeconds:$t,cwd:"/workspace",env:{SMOL_MACHINE_ID:$id},
         command:["sh","-c","python vm_watch.py >> watch.log 2>&1"]}')" | jq -r '"[up] watcher exec \(.execId // .id // "?"): \(.status // .state // (.done|tostring) // "started")"' 
 
-# keep the Primitive credential fresh while the VM is up
-( while sleep 300; do [ -f .vm_id ] || exit 0; prim_token | cred mn-primitive PRIMITIVE_TOKEN api.primitive.dev >/dev/null; done ) > /dev/null 2>&1 &
+# keep the Primitive credential fresh while the VM is up: the CLI login lasts ~15 min and renews only near expiry,
+# so check every 10 s and push the token to smol whenever it changed (a running VM sees the new value at once)
+( LAST=""; while sleep 10; do [ -f .vm_id ] || exit 0; T=$(prim_token); [ -n "$T" ] && [ "$T" != "$LAST" ] || continue
+    [ "$(printf %s "$T" | cred mn-primitive PRIMITIVE_TOKEN api.primitive.dev)" = 200 ] && LAST="$T"; done ) > /dev/null 2>&1 &
 echo $! > .vm_refresh.pid
 sleep 6
 echo "[up] watcher log:"; x "tail -5 /workspace/watch.log" | jq -r .stdout

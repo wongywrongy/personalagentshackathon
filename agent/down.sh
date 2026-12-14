@@ -18,5 +18,5 @@ if [ -f .vm_id ]; then
 else
   echo "[down] no .vm_id: no VM to stop"
 fi
-for c in mn-openai mn-notte mn-traceroot mn-primitive; do curl -sS -o /dev/null -X DELETE "$API/v1/credentials/$c" -H "$H"; done
+for c in mn-openai mn-notte mn-traceroot mn-primitive mn-resend; do curl -sS -o /dev/null -X DELETE "$API/v1/credentials/$c" -H "$H"; done
 echo "[down] credentials removed"
