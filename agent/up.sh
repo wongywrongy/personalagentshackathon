@@ -42,7 +42,7 @@ echo "[up] credentials:" \
 
 BODY=$(jq -n --arg img "$IMAGE" --argjson ttl "$TTL" --arg allow "$ALLOW" --arg s "$SITE_URL" --arg m "${OPENAI_MODEL:-gpt-6.1-terra}" \
   --arg g "${GUARD:-on}" --arg rl "${RUN_LABEL:-live}" --arg as "$ALLOWED_SENDERS" --arg inbox "$INBOX" --arg gr "$GIT_REF" \
-  --arg rs "$([ -n "${RESEND_API_KEY:-}" ] && echo 1)" --arg rf "${RESEND_FROM:-MatchaNotté <events@send.yunavero.com>}" --arg fw "${FORM_WAIT:-600}" --arg iw "${INVOICE_WAIT:-600}" \
+  --arg rs "$([ -n "${RESEND_API_KEY:-}" ] && echo 1)" --arg rf "${RESEND_FROM:-MatchaNotté <events@send.yunavero.com>}" --arg fw "${FORM_WAIT:-3600}" --arg iw "${INVOICE_WAIT:-3600}" \
   '{source:{type:"image",reference:$img},start:true,ttlSeconds:$ttl,
     network:{mode:"allowCidrs",cidrs:[],hosts:($allow|split(" "))},
     credentials:(["mn-openai","mn-notte","mn-traceroot","mn-primitive"] + (if $rs == "" then [] else ["mn-resend"] end)),

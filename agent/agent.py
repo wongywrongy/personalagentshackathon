@@ -899,6 +899,7 @@ def run(email: str) -> dict:
             # the client-facing itinerary page, linked in the invoice email
             status(step="itinerary", state="done", itineraryUrl=f"{SITE}/itinerary/{THREAD['id']}")
             inv = send_invoice()
+            status(status="waiting on payment")  # the work is done; show it as waiting on the client, not as running
             if AUTOFILL:
                 time.sleep(6)  # let the email with the pay link go out first
                 autopay_invoice(inv["id"])
